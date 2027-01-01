@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.wear.tiles.TileService
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
@@ -174,6 +175,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         sensorHandler = Handler(sensorThread!!.looper)
         reconfigureSensors()
         scheduleNextSyncAlarm()
+        requestTileRefresh()
     }
 
     private fun reconfigureSensors() {
@@ -220,6 +222,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         sensorThread?.quitSafely()
         sensorThread = null
         sensorHandler = null
+        requestTileRefresh()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -359,6 +362,13 @@ class SensorLoggingService : Service(), SensorEventListener {
         alarmManager.cancel(syncAlarmPendingIntent())
     }
 
+    private fun requestTileRefresh() {
+        try {
+            TileService.getUpdater(this).requestUpdate(SleepTileService::class.java)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun triggerSyncAsync(uploadRaw: Boolean = SyncClient.isOnCharger(this)) {
         val activeFile = synchronized(this) { rawFile }
         syncExecutor.execute {
@@ -366,6 +376,7 @@ class SensorLoggingService : Service(), SensorEventListener {
             try {
                 wl.acquire(30_000L)
                 syncClient.syncAll(activeFile, uploadRaw = uploadRaw)
+                requestTileRefresh()
             } finally {
                 if (wl.isHeld) wl.release()
             }
