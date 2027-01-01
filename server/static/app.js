@@ -2,7 +2,7 @@ const state = {
   date: new Date().toISOString().slice(0, 10),
   clockMode: 12, // 12 (classic analog default) or 24 (full day + naps)
   innerMode: "rest", // 'rest' (Total/Naps/Main/HR) | 'stages' (Sleep/Light/Deep/MinHR)
-  sleepGoalMin: 480,
+  sleepGoalMin: 420,
   nightHour: 21,
   minNap: 15,
   enmo: 18,
@@ -1034,7 +1034,7 @@ function init() {
 
   fetchJson("/api/settings").then(({ settings }) => {
     if (settings) {
-      state.sleepGoalMin = Number(settings.sleep_goal_min ?? 480);
+      state.sleepGoalMin = Number(settings.sleep_goal_min ?? 420);
       state.nightHour = Number(settings.night_hour ?? 21);
       state.minNap = Number(settings.min_nap_minutes ?? 15);
       state.enmo = Number(settings.enmo_threshold_mg ?? 18);

@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sleep Clock — 24/7 Sleep &amp; Nap Tracker</title>
+  <meta name="theme-color" content="#062838" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=1" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/favicon-192.png?v=1" />
+  <link rel="shortcut icon" href="/favicon.ico?v=1" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
+  <link rel="manifest" href="/static/site.webmanifest?v=1" />
   <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
@@ -60,7 +66,7 @@
           <div class="bank-box">
             <div class="bank-label">7-Day Sleep Bank</div>
             <div id="sleepBankValue" class="bank-val">--</div>
-            <div id="sleepBankSub" class="bank-sub">Goal: 8h 00m/day</div>
+            <div id="sleepBankSub" class="bank-sub">Goal: 7h 00m/day</div>
           </div>
           <div class="bank-box">
             <div class="bank-label">Nap Payback (7d)</div>
@@ -129,9 +135,9 @@
                 <label>Daily Goal
                   <select id="selectGoal">
                     <option value="360">6h 00m</option>
-                    <option value="420">7h 00m</option>
+                    <option value="420" selected>7h 00m</option>
                     <option value="450">7h 30m</option>
-                    <option value="480" selected>8h 00m</option>
+                    <option value="480">8h 00m</option>
                     <option value="510">8h 30m</option>
                     <option value="540">9h 00m</option>
                   </select>
@@ -261,6 +267,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

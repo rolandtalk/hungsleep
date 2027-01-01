@@ -95,7 +95,7 @@ def init_db() -> None:
 
 
 DEFAULT_SETTINGS = {
-    "sleep_goal_min": "480",
+    "sleep_goal_min": "420",
     "night_hour": "21",
     "min_nap_minutes": "15",
     "enmo_threshold_mg": "18",
