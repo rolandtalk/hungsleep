@@ -1,0 +1,167 @@
+package com.sleepwatch.logger
+
+import android.content.Context
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+object AppPrefs {
+    private const val PREFS = "sleep_logger_prefs"
+    private const val KEY_SERVER_URL = "server_url"
+    private const val KEY_RAW_MODE = "raw_mode"
+    private const val KEY_LAST_SYNC = "last_sync"
+    const val DEFAULT_SERVER_URL = "https://hungsleep.usdollar.win"
+
+    fun getServerUrl(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SERVER_URL, DEFAULT_SERVER_URL)
+            ?.trimEnd('/') ?: DEFAULT_SERVER_URL
+
+    fun setServerUrl(ctx: Context, url: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_SERVER_URL, url.trim().trimEnd('/')).apply()
+    }
+
+    fun isRawModeEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RAW_MODE, false)
+
+    fun setRawModeEnabled(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_RAW_MODE, enabled).apply()
+    }
+
+    fun getLastSyncMessage(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_SYNC, "never") ?: "never"
+
+    fun setLastSyncMessage(ctx: Context, msg: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LAST_SYNC, msg).apply()
+    }
+}
+
+data class SyncResult(
+    val ok: Boolean,
+    val epochsUploaded: Int,
+    val rawFilesUploaded: Int,
+    val message: String
+)
+
+class SyncClient(private val context: Context, private val store: LocalStore) {
+
+    private val deviceId: String = "${Build.MODEL.replace(" ", "_")}_${Build.DEVICE}"
+
+    fun syncAll(activeRawFile: File?): SyncResult {
+        val baseUrl = AppPrefs.getServerUrl(context)
+        var totalEpochs = 0
+        var totalRaw = 0
+
+        try {
+            // 1. Upload pending 30s epochs in batches of 300
+            while (true) {
+                val batch = store.getPendingEpochs(300)
+                if (batch.isEmpty()) break
+                val payload = JSONObject().apply {
+                    put("device_id", deviceId)
+                    put("model", Build.MODEL)
+                    put("epochs", JSONArray().apply {
+                        for (item in batch) {
+                            val r = item.record
+                            put(JSONObject().apply {
+                                put("ts_start_ms", r.tsStartMs)
+                                put("ts_end_ms", r.tsEndMs)
+                                put("enmo_mg", r.enmoMg)
+                                put("acc_std_mg", r.accStdMg)
+                                put("angle_z_deg", r.angleZDeg)
+                                put("angle_z_change_deg", r.angleZChangeDeg)
+                                if (r.hrMean != null) put("hr_mean", r.hrMean) else put("hr_mean", JSONObject.NULL)
+                                if (r.hrMin != null) put("hr_min", r.hrMin) else put("hr_min", JSONObject.NULL)
+                                if (r.hrMax != null) put("hr_max", r.hrMax) else put("hr_max", JSONObject.NULL)
+                                put("hr_samples", r.hrSamples)
+                                put("on_body", r.onBody)
+                                put("acc_samples", r.accSamples)
+                            })
+                        }
+                    })
+                }
+
+                val code = postJson("$baseUrl/api/ingest/epochs", payload.toString())
+                if (code !in 200..299) {
+                    val msg = "HTTP $code uploading epochs"
+                    AppPrefs.setLastSyncMessage(context, msg)
+                    return SyncResult(false, totalEpochs, totalRaw, msg)
+                }
+                store.markEpochsSynced(batch.map { it.id })
+                totalEpochs += batch.size
+            }
+
+            // 2. Upload completed raw 25 Hz .jsonl.gz files
+            val rawFiles = store.listCompletedRawFiles(activeRawFile)
+            for (file in rawFiles) {
+                val encodedName = URLEncoder.encode(file.name, "UTF-8")
+                val encodedDev = URLEncoder.encode(deviceId, "UTF-8")
+                val code = postFile(
+                    "$baseUrl/api/ingest/raw?device_id=$encodedDev&filename=$encodedName",
+                    file
+                )
+                if (code in 200..299) {
+                    file.delete()
+                    totalRaw++
+                } else {
+                    val msg = "HTTP $code uploading ${file.name}"
+                    AppPrefs.setLastSyncMessage(context, msg)
+                    return SyncResult(false, totalEpochs, totalRaw, msg)
+                }
+            }
+
+            val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
+            val msg = "OK $timeStr (+${totalEpochs}ep, +${totalRaw}raw)"
+            AppPrefs.setLastSyncMessage(context, msg)
+            return SyncResult(true, totalEpochs, totalRaw, msg)
+        } catch (e: Exception) {
+            val msg = "Err: ${e.javaClass.simpleName}: ${e.message ?: "offline"}"
+            AppPrefs.setLastSyncMessage(context, msg)
+            return SyncResult(false, totalEpochs, totalRaw, msg)
+        }
+    }
+
+    private fun postJson(urlStr: String, body: String): Int {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 8000
+            readTimeout = 15000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        return try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+            conn.responseCode
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun postFile(urlStr: String, file: File): Int {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 30000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/gzip")
+            setFixedLengthStreamingMode(file.length())
+        }
+        return try {
+            file.inputStream().use { input ->
+                conn.outputStream.use { output -> input.copyTo(output) }
+            }
+            conn.responseCode
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

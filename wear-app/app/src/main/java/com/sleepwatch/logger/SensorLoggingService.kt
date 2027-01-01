@@ -1,0 +1,326 @@
+package com.sleepwatch.logger
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStreamWriter
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.zip.GZIPOutputStream
+import kotlin.math.atan2
+import kotlin.math.max
+import kotlin.math.sqrt
+
+object LiveState {
+    @Volatile var isRunning: Boolean = false
+    @Volatile var isRawMode: Boolean = false
+    @Volatile var lastHrBpm: Double? = null
+    @Volatile var lastOnBody: Boolean = true
+    @Volatile var lastEnmoMg: Double? = null
+    @Volatile var lastAngleZDeg: Double? = null
+    @Volatile var epochsRecordedSession: Int = 0
+}
+
+class SensorLoggingService : Service(), SensorEventListener {
+
+    companion object {
+        const val ACTION_START = "com.sleepwatch.logger.ACTION_START"
+        const val ACTION_STOP = "com.sleepwatch.logger.ACTION_STOP"
+        const val ACTION_SYNC = "com.sleepwatch.logger.ACTION_SYNC"
+        const val ACTION_SET_RAW = "com.sleepwatch.logger.ACTION_SET_RAW"
+        const val EXTRA_RAW_ENABLED = "raw_enabled"
+
+        private const val CHANNEL_ID = "sleep_logger_channel"
+        private const val NOTIF_ID = 1001
+        private const val SYNC_INTERVAL_MS = 5L * 60L * 1000L // 5 minutes
+        private const val RAW_ROTATE_MS = 5L * 60L * 1000L // rotate gzip chunk every 5 min
+    }
+
+    private lateinit var sensorManager: SensorManager
+    private lateinit var store: LocalStore
+    private lateinit var syncClient: SyncClient
+    private val aggregator = EpochAggregator(30_000L)
+
+    private var sensorThread: HandlerThread? = null
+    private var sensorHandler: Handler? = null
+    private val syncExecutor = Executors.newSingleThreadExecutor()
+
+    private var rawFile: File? = null
+    private var rawWriter: BufferedWriter? = null
+    private var rawChunkStartMs: Long = 0L
+
+    private val periodicSyncRunnable = object : Runnable {
+        override fun run() {
+            if (!LiveState.isRunning) return
+            rotateRawFileIfNeeded(force = true)
+            triggerSyncAsync()
+            sensorHandler?.postDelayed(this, SYNC_INTERVAL_MS)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        store = LocalStore(this)
+        syncClient = SyncClient(this, store)
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopLogging()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SYNC -> {
+                rotateRawFileIfNeeded(force = true)
+                triggerSyncAsync()
+                if (!LiveState.isRunning) {
+                    stopSelf()
+                }
+                return START_STICKY
+            }
+            ACTION_SET_RAW -> {
+                val enabled = intent.getBooleanExtra(EXTRA_RAW_ENABLED, false)
+                AppPrefs.setRawModeEnabled(this, enabled)
+                LiveState.isRawMode = enabled
+                if (LiveState.isRunning) {
+                    reconfigureSensors()
+                }
+                return START_STICKY
+            }
+            else -> {
+                startForegroundWithNotification()
+                if (!LiveState.isRunning) {
+                    startLogging()
+                }
+                return START_STICKY
+            }
+        }
+    }
+
+    private fun startForegroundWithNotification() {
+        val openIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val rawLabel = if (AppPrefs.isRawModeEnabled(this)) "30s + Raw 25Hz" else "30s epochs"
+        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Sleep Logger Active")
+            .setContentText("Recording $rawLabel (HR + Motion + Off-Body)")
+            .setSmallIcon(R.drawable.ic_sleep_pulse)
+            .setOngoing(true)
+            .setContentIntent(openIntent)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
+    }
+
+    private fun startLogging() {
+        LiveState.isRunning = true
+        LiveState.isRawMode = AppPrefs.isRawModeEnabled(this)
+        LiveState.epochsRecordedSession = 0
+
+        sensorThread = HandlerThread("SleepSensorThread").apply { start() }
+        sensorHandler = Handler(sensorThread!!.looper)
+        reconfigureSensors()
+        sensorHandler?.postDelayed(periodicSyncRunnable, SYNC_INTERVAL_MS)
+    }
+
+    private fun reconfigureSensors() {
+        sensorManager.unregisterListener(this)
+        val rawMode = AppPrefs.isRawModeEnabled(this)
+        LiveState.isRawMode = rawMode
+        if (!rawMode) {
+            closeRawWriter()
+        } else {
+            rotateRawFileIfNeeded(force = true)
+        }
+
+        // 1. Accelerometer: 10 Hz / 30s batching in epoch mode; 25 Hz / 5s batching in raw mode
+        val accSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (accSensor != null) {
+            val samplingUs = if (rawMode) 40_000 else 100_000 // 25 Hz vs 10 Hz
+            val batchUs = if (rawMode) 5_000_000 else 30_000_000 // 5s vs 30s hardware FIFO batch
+            sensorManager.registerListener(this, accSensor, samplingUs, batchUs, sensorHandler)
+        }
+
+        // 2. Heart rate (1 Hz, 30s batch)
+        val hrSensor = sensorManager.getDefaultSensor(Sensor.TYPE_HEART_RATE)
+        if (hrSensor != null) {
+            sensorManager.registerListener(this, hrSensor, 1_000_000, 30_000_000, sensorHandler)
+        }
+
+        // 3. Low-latency off-body detect (type 34)
+        val offBodySensor = sensorManager.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
+        if (offBodySensor != null) {
+            sensorManager.registerListener(this, offBodySensor, SensorManager.SENSOR_DELAY_NORMAL, 0, sensorHandler)
+        }
+
+        startForegroundWithNotification()
+    }
+
+    private fun stopLogging() {
+        LiveState.isRunning = false
+        sensorHandler?.removeCallbacksAndMessages(null)
+        sensorManager.unregisterListener(this)
+        aggregator.forceFlush(System.currentTimeMillis())?.let { store.insertEpoch(it) }
+        closeRawWriter()
+        triggerSyncAsync()
+        sensorThread?.quitSafely()
+        sensorThread = null
+        sensorHandler = null
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val nowMs = System.currentTimeMillis()
+        when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER -> {
+                val ax = event.values[0]
+                val ay = event.values[1]
+                val az = event.values[2]
+                val g = 9.80665
+                val gx = ax / g; val gy = ay / g; val gz = az / g
+                val mag = sqrt(gx * gx + gy * gy + gz * gz)
+                LiveState.lastEnmoMg = max(0.0, mag - 1.0) * 1000.0
+                LiveState.lastAngleZDeg = Math.toDegrees(atan2(gz, sqrt(gx * gx + gy * gy)))
+
+                if (LiveState.isRawMode) {
+                    writeRawLine(
+                        String.format(
+                            Locale.US,
+                            "{\"t\":%d,\"s\":\"acc\",\"x\":%.4f,\"y\":%.4f,\"z\":%.4f}",
+                            nowMs, ax, ay, az
+                        )
+                    )
+                }
+
+                aggregator.onAccelerometer(nowMs, ax, ay, az)?.let { completed ->
+                    store.insertEpoch(completed)
+                    LiveState.epochsRecordedSession++
+                }
+            }
+
+            Sensor.TYPE_HEART_RATE -> {
+                val bpm = event.values[0].toDouble()
+                if (bpm in 25.0..240.0) {
+                    LiveState.lastHrBpm = bpm
+                }
+                if (LiveState.isRawMode) {
+                    writeRawLine(
+                        String.format(
+                            Locale.US,
+                            "{\"t\":%d,\"s\":\"hr\",\"bpm\":%.1f,\"acc\":%d}",
+                            nowMs, bpm, event.accuracy
+                        )
+                    )
+                }
+                aggregator.onHeartRate(nowMs, bpm)?.let { completed ->
+                    store.insertEpoch(completed)
+                    LiveState.epochsRecordedSession++
+                }
+            }
+
+            Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT -> {
+                val onBody = event.values[0] != 0.0f
+                LiveState.lastOnBody = onBody
+                aggregator.onOffBodyChanged(onBody)
+                if (LiveState.isRawMode) {
+                    writeRawLine("{\"t\":$nowMs,\"s\":\"wear\",\"on_body\":$onBody}")
+                }
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    @Synchronized
+    private fun writeRawLine(line: String) {
+        try {
+            rotateRawFileIfNeeded(force = false)
+            rawWriter?.apply {
+                write(line)
+                newLine()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    @Synchronized
+    private fun rotateRawFileIfNeeded(force: Boolean) {
+        if (!LiveState.isRawMode) {
+            closeRawWriter()
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (rawWriter != null && !force && (now - rawChunkStartMs) < RAW_ROTATE_MS) return
+        closeRawWriter()
+        val f = File(store.getRawDir(), "raw_$now.jsonl.gz")
+        rawFile = f
+        rawChunkStartMs = now
+        rawWriter = BufferedWriter(OutputStreamWriter(GZIPOutputStream(FileOutputStream(f)), Charsets.UTF_8))
+    }
+
+    @Synchronized
+    private fun closeRawWriter() {
+        try {
+            rawWriter?.flush()
+            rawWriter?.close()
+        } catch (_: Exception) {
+        } finally {
+            rawWriter = null
+            rawFile = null
+        }
+    }
+
+    private fun triggerSyncAsync() {
+        val activeFile = synchronized(this) { rawFile }
+        syncExecutor.execute {
+            syncClient.syncAll(activeFile)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        val mgr = getSystemService(NotificationManager::class.java)
+        val ch = NotificationChannel(
+            CHANNEL_ID,
+            "Sleep Sensor Logging",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        mgr.createNotificationChannel(ch)
+    }
+
+    override fun onDestroy() {
+        if (LiveState.isRunning) {
+            stopLogging()
+        }
+        syncExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

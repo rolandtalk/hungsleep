@@ -1,0 +1,16 @@
+# Python
+server/.venv/
+server/__pycache__/
+server/data/
+*.pyc
+
+# Android / Gradle
+wear-app/.gradle/
+wear-app/local.properties
+wear-app/app/build/
+wear-app/build/
+wear-app/.idea/
+*.iml
+
+# macOS
+.DS_Store

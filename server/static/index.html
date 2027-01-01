@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sleep Clock — 24/7 Sleep &amp; Nap Tracker</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Top 7-day AutoSleep-style concentric mini-ring bar -->
+    <header class="week-strip-wrap">
+      <div id="weekStrip" class="week-strip"></div>
+      <div class="util-bar">
+        <button id="btnLightsOff" class="pill-btn pill-lights" title="Mark Lights Off right now to measure time to fall asleep">&#127769; Lights Off</button>
+        <input type="date" id="datePicker" class="date-input" title="Jump to date" />
+        <button id="btnDemoSeed" class="pill-btn pill-accent">Load 7d Demo</button>
+        <button id="btnDemoClear" class="pill-btn">Clear</button>
+        <button id="btnExportCsv" class="pill-btn">Export CSV</button>
+      </div>
+    </header>
+
+    <!-- Main 2-column AutoSleep + Watch Stages layout -->
+    <main class="main-grid">
+      <!-- LEFT: Hero Total Rest + Circular 12h/24h Sleep Clock -->
+      <section class="panel clock-panel">
+        <div class="hero-row">
+          <div>
+            <div id="heroDate" class="hero-date">FRIDAY, 1 JANUARY</div>
+            <div class="hero-total-row">
+              <span id="heroTotal" class="hero-total">0h 00min.</span>
+              <span id="heroNapTag" class="nap-chip hidden">+0m naps</span>
+            </div>
+            <div id="heroSync" class="hero-sub">Waiting for Pixel Watch 3 sync...</div>
+          </div>
+          <div class="clock-mode-toggle" role="group" aria-label="Clock format">
+            <button id="btnMode12" class="seg-btn">12</button>
+            <button id="btnMode24" class="seg-btn active">24</button>
+          </div>
+        </div>
+
+        <div class="clock-stage">
+          <canvas id="clockCanvas" width="760" height="760"></canvas>
+          <button id="btnInnerMode" class="center-flip-btn" title="Switch inner rings: Rest Breakdown vs Estimated Stages">
+            &#8635;
+          </button>
+          <div id="clockTooltip" class="tooltip hidden"></div>
+        </div>
+
+        <div class="clock-legend">
+          <span class="leg"><i class="dot dot-main"></i>Main Sleep</span>
+          <span class="leg"><i class="dot dot-nap"></i>Confirmed Nap</span>
+          <span class="leg"><i class="dot dot-cand"></i>Candidate Nap</span>
+          <span class="leg"><i class="dot dot-off"></i>Off-Wrist</span>
+          <span class="leg leg-hint" id="innerModeHint">Center &#8635;: Rest &amp; Naps</span>
+        </div>
+
+        <!-- AutoSleep Sleep Bank (Credit / Debt) + Sleep Onset Latency -->
+        <div class="bank-strip">
+          <div class="bank-box">
+            <div class="bank-label">7-Day Sleep Bank</div>
+            <div id="sleepBankValue" class="bank-val">--</div>
+            <div id="sleepBankSub" class="bank-sub">Goal: 8h 00m/day</div>
+          </div>
+          <div class="bank-box">
+            <div class="bank-label">Nap Payback (7d)</div>
+            <div id="napBankValue" class="bank-val teal">--</div>
+            <div id="nightHourSub" class="bank-sub">Night Hour: 21:00</div>
+          </div>
+          <div class="bank-box">
+            <div class="bank-label">Lights Off &rarr; Asleep</div>
+            <div id="onsetLatencyValue" class="bank-val">--</div>
+            <div id="onsetSub" class="bank-sub">Tap Lights Off at bedtime</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Watch-style Sleep Stages Hypnogram + Sessions + Adjust -->
+      <div class="right-col">
+        <!-- Apple Watch inspired Sleep Stages card -->
+        <section class="panel stages-panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="stages-title">Sleep Stages</h2>
+              <p class="panel-sub">Estimated from Pixel Watch 3 wrist stillness + HR</p>
+            </div>
+            <span id="baselineBadge" class="baseline-pill">Awake HR: --</span>
+          </div>
+
+          <canvas id="hypnoCanvas" width="640" height="148"></canvas>
+
+          <div class="stage-rows">
+            <div class="stage-row">
+              <span class="stage-name"><i class="dot dot-awake"></i>Awake (in-bout)</span>
+              <strong id="stAwake">0m</strong>
+            </div>
+            <div class="stage-row">
+              <span class="stage-name"><i class="dot dot-light"></i>Light / REM-like</span>
+              <strong id="stLight">0m</strong>
+            </div>
+            <div class="stage-row">
+              <span class="stage-name"><i class="dot dot-core"></i>Core</span>
+              <strong id="stCore">0m</strong>
+            </div>
+            <div class="stage-row">
+              <span class="stage-name"><i class="dot dot-deep"></i>Deep Stillness</span>
+              <strong id="stDeep">0m</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- AutoSleep-style SLEEP SESSIONS + Edit + Adjust -->
+        <section class="panel sessions-panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="caps-title">SLEEP</h2>
+              <p class="panel-sub">All detected sleep &amp; nap bouts across 24 hours</p>
+            </div>
+            <div class="head-actions">
+              <button id="btnToggleManual" class="icon-btn" title="Add manual nap or sleep">&#9998;</button>
+              <button id="btnToggleAdjust" class="adjust-btn">Adjust</button>
+            </div>
+          </div>
+
+          <!-- Inline Adjust & Goals drawer (persisted like AutoSleep) -->
+          <div id="adjustDrawer" class="drawer hidden">
+            <div class="slider-grid">
+              <div class="form-row">
+                <label>Daily Goal
+                  <select id="selectGoal">
+                    <option value="360">6h 00m</option>
+                    <option value="420">7h 00m</option>
+                    <option value="450">7h 30m</option>
+                    <option value="480" selected>8h 00m</option>
+                    <option value="510">8h 30m</option>
+                    <option value="540">9h 00m</option>
+                  </select>
+                </label>
+                <label>Night Hour
+                  <select id="selectNightHour" title="Sleep after Night Hour is attributed to the next day (like AutoSleep)">
+                    <option value="21" selected>9:00 PM (AutoSleep default)</option>
+                    <option value="20">8:00 PM</option>
+                    <option value="18">6:00 PM (Shift worker)</option>
+                    <option value="0">12:00 AM (Strict calendar day)</option>
+                  </select>
+                </label>
+              </div>
+              <label class="slider-item">
+                <span>Min Nap Duration: <strong id="valMinNap">15</strong> min</span>
+                <input type="range" id="sliderMinNap" min="5" max="60" step="5" value="15" />
+              </label>
+              <label class="slider-item">
+                <span>Stillness ENMO: <strong id="valEnmo">18</strong> mg</span>
+                <input type="range" id="sliderEnmo" min="6" max="40" step="2" value="18" />
+              </label>
+              <label class="slider-item">
+                <span>HR Dip Below Baseline: <strong id="valHrDrop">4</strong> bpm</span>
+                <input type="range" id="sliderHrDrop" min="0" max="15" step="1" value="4" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Inline Manual Nap form -->
+          <form id="manualForm" class="drawer hidden">
+            <div class="form-row">
+              <label>Start <input type="time" id="manualStart" value="14:00" required /></label>
+              <label>End <input type="time" id="manualEnd" value="14:40" required /></label>
+              <label>Type
+                <select id="manualKind">
+                  <option value="nap">Nap</option>
+                  <option value="main_sleep">Main Sleep</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row">
+              <input type="text" id="manualNote" placeholder="Optional note (e.g. afternoon power nap)" />
+              <button type="submit" class="pill-btn pill-accent">Save Bout</button>
+            </div>
+          </form>
+
+          <div class="section-kicker">SLEEP &amp; NAP SESSIONS</div>
+          <div id="boutsList" class="bouts-list">
+            <div class="empty-box">No watch epochs for this day yet. Tap <strong>Start 24/7 Logging</strong> on your Pixel Watch 3 or click <strong>Load 7d Demo</strong>.</div>
+          </div>
+
+          <!-- AutoSleep-style Sleep Journal (Emoji Tags + Notes) -->
+          <div class="journal-wrap">
+            <div class="section-kicker">SLEEP JOURNAL (TAGS &amp; NOTES)</div>
+            <div id="journalTags" class="tag-chips">
+              <button type="button" class="tag-chip" data-tag="caffeine">&#9749; Late Caffeine</button>
+              <button type="button" class="tag-chip" data-tag="workout">&#127939; Workout</button>
+              <button type="button" class="tag-chip" data-tag="screen">&#128187; Late Screen</button>
+              <button type="button" class="tag-chip" data-tag="alcohol">&#127863; Alcohol</button>
+              <button type="button" class="tag-chip" data-tag="relaxed">&#129496; Relaxed</button>
+              <button type="button" class="tag-chip" data-tag="refreshed">&#9889; Refreshed</button>
+            </div>
+            <div class="journal-note-row">
+              <input type="text" id="journalNote" placeholder="Add a sleep or nap note for this day..." />
+              <button type="button" id="btnSaveJournal" class="pill-btn">Save</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Bottom Strip: 24h HR + ENMO Inspector & Raw 25 Hz Uploads -->
+    <section class="bottom-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>24-Hour Heart Rate &amp; Motion Strip</h2>
+            <p class="panel-sub">Hover for exact BPM, ENMO (mg), wrist angle, and on-body state</p>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="timelineCanvas" width="1080" height="170"></canvas>
+          <div id="timelineTooltip" class="tooltip hidden"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Raw 25 Hz Files</h2>
+            <p class="panel-sub">Gzipped JSONL streams from Pixel Watch 3</p>
+          </div>
+        </div>
+        <div id="rawSessionsList" class="raw-list">
+          <div class="empty-box small">No raw 25 Hz files uploaded yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="remark-footer">
+      <div class="remark-item"><span class="remark-k">Host</span> <code>ropitwo</code></div>
+      <div class="remark-item"><span class="remark-k">Domain</span> <a href="https://hungsleep.usdollar.win" target="_blank" rel="noopener">https://hungsleep.usdollar.win</a></div>
+      <div class="remark-item"><span class="remark-k">Repo</span> <a href="https://github.com/rolandtalk/hungsleep" target="_blank" rel="noopener">https://github.com/rolandtalk/hungsleep</a></div>
+      <div class="remark-item"><span class="remark-k">Ref Chat ID</span> <code>caa7a71e-f835-43ff-b6e5-60c20f9f6fa1</code></div>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

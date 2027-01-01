@@ -1,0 +1,550 @@
+"""FastAPI backend for 24/7 Sleep & Nap Tracker (Pixel Watch 3 Wear OS Logger)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import math
+import random
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import db
+from detector import DetectorConfig, detect_sleep_bouts
+
+app = FastAPI(title="24/7 Sleep & Nap Tracker", version="1.0.0")
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    db.init_db()
+
+
+class EpochItem(BaseModel):
+    ts_start_ms: int
+    ts_end_ms: int
+    enmo_mg: float
+    acc_std_mg: float
+    angle_z_deg: float
+    angle_z_change_deg: float
+    hr_mean: Optional[float] = None
+    hr_min: Optional[float] = None
+    hr_max: Optional[float] = None
+    hr_samples: int = 0
+    on_body: bool = True
+    acc_samples: int = 0
+
+
+class EpochBatchPayload(BaseModel):
+    device_id: str
+    model: str = "Pixel Watch 3"
+    epochs: List[EpochItem]
+
+
+class BoutReviewPayload(BaseModel):
+    bout_key: str
+    ts_start_ms: int
+    ts_end_ms: int
+    kind: str  # 'main_sleep' | 'nap'
+    status: str  # 'confirmed' | 'rejected' | 'manual'
+    note: str = ""
+
+
+class SettingsPayload(BaseModel):
+    sleep_goal_min: Optional[float] = None
+    night_hour: Optional[int] = None
+    min_nap_minutes: Optional[float] = None
+    enmo_threshold_mg: Optional[float] = None
+    hr_drop_bpm: Optional[float] = None
+
+
+class JournalPayload(BaseModel):
+    date: str
+    tags: List[str] = []
+    note: str = ""
+
+
+class LightsOffPayload(BaseModel):
+    ts_ms: Optional[int] = None
+
+
+def day_bounds_ms(date_str: str, night_hour: int = 0) -> tuple[int, int]:
+    """
+    AutoSleep-style 'Night Hour' attribution boundary:
+      - If night_hour == 0: 00:00 -> 24:00 of date_str.
+      - If night_hour > 0 (e.g. 21 = 9:00 PM): 21:00 previous day -> 21:00 date_str,
+        so bedtime before midnight (e.g. 10:30 PM) stays grouped with the next morning
+        and all daytime naps before 9:00 PM.
+    """
+    dt = datetime.strptime(date_str, "%Y-%m-%d")
+    if 1 <= night_hour <= 23:
+        start_dt = dt - timedelta(days=1) + timedelta(hours=night_hour)
+    else:
+        start_dt = dt
+    start_ms = int(start_dt.timestamp() * 1000)
+    end_ms = int((start_dt + timedelta(days=1)).timestamp() * 1000)
+    return start_ms, end_ms
+
+
+def merge_bouts_with_overrides(
+    auto_bouts: List[Dict[str, Any]],
+    overrides: Dict[str, Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    merged: List[Dict[str, Any]] = []
+    seen_keys = set()
+
+    for b in auto_bouts:
+        key = b["bout_key"]
+        seen_keys.add(key)
+        if key in overrides:
+            ov = overrides[key]
+            dur_min = round((int(ov["ts_end_ms"]) - int(ov["ts_start_ms"])) / 60000.0, 1)
+            merged.append(
+                {
+                    **b,
+                    "ts_start_ms": int(ov["ts_start_ms"]),
+                    "ts_end_ms": int(ov["ts_end_ms"]),
+                    "duration_min": dur_min,
+                    "kind": ov["kind"],
+                    "status": ov["status"],
+                    "note": ov.get("note", ""),
+                }
+            )
+        else:
+            merged.append(b)
+
+    # Add user manual bouts not matching an auto key
+    for key, ov in overrides.items():
+        if key in seen_keys:
+            continue
+        if ov["status"] == "rejected":
+            continue
+        dur_min = round((int(ov["ts_end_ms"]) - int(ov["ts_start_ms"])) / 60000.0, 1)
+        merged.append(
+            {
+                "bout_key": key,
+                "ts_start_ms": int(ov["ts_start_ms"]),
+                "ts_end_ms": int(ov["ts_end_ms"]),
+                "duration_min": dur_min,
+                "kind": ov["kind"],
+                "status": ov["status"],
+                "avg_hr": None,
+                "min_hr": None,
+                "avg_enmo_mg": 0.0,
+                "confidence": 1.0,
+                "source": "manual",
+                "note": ov.get("note", ""),
+            }
+        )
+
+    merged.sort(key=lambda x: x["ts_start_ms"])
+    return merged
+
+
+@app.get("/api/health")
+def health() -> Dict[str, Any]:
+    return {
+        "ok": True,
+        "server_time_ms": int(time.time() * 1000),
+        "devices": db.get_devices(),
+    }
+
+
+@app.post("/api/ingest/epochs")
+def ingest_epochs(payload: EpochBatchPayload) -> Dict[str, Any]:
+    count = db.upsert_epochs(
+        device_id=payload.device_id,
+        model=payload.model,
+        epochs=[e.model_dump() for e in payload.epochs],
+        is_demo=0,
+    )
+    return {"ok": True, "ingested": count}
+
+
+@app.post("/api/ingest/raw")
+async def ingest_raw(
+    request: Request,
+    device_id: str = Query("Pixel_Watch_3"),
+    filename: str = Query("raw.jsonl.gz"),
+) -> Dict[str, Any]:
+    safe_name = Path(filename).name
+    if not safe_name.endswith(".gz"):
+        safe_name += ".gz"
+    db.RAW_DIR.mkdir(parents=True, exist_ok=True)
+    dest = db.RAW_DIR / f"{int(time.time() * 1000)}_{safe_name}"
+    body = await request.body()
+    dest.write_bytes(body)
+    session_id = db.record_raw_upload(device_id, safe_name, str(dest), len(body))
+    return {"ok": True, "session_id": session_id, "bytes": len(body), "filename": safe_name}
+
+
+@app.get("/api/settings")
+def get_settings_api() -> Dict[str, Any]:
+    return {"settings": db.get_settings()}
+
+
+@app.post("/api/settings")
+def update_settings_api(payload: SettingsPayload) -> Dict[str, Any]:
+    updates = {k: float(v) for k, v in payload.model_dump().items() if v is not None}
+    return {"ok": True, "settings": db.update_settings(updates)}
+
+
+@app.post("/api/journal")
+def save_journal_api(payload: JournalPayload) -> Dict[str, Any]:
+    return {"ok": True, "journal": db.save_journal(payload.date, payload.tags, payload.note)}
+
+
+@app.post("/api/lights-off")
+def record_lights_off_api(payload: LightsOffPayload) -> Dict[str, Any]:
+    ts = payload.ts_ms if payload.ts_ms is not None else int(time.time() * 1000)
+    event_id = db.record_lights_off(ts)
+    return {"ok": True, "id": event_id, "ts_ms": ts}
+
+
+def compute_onset_latency_min(lights_off_list: List[int], bouts: List[Dict[str, Any]]) -> Optional[float]:
+    """Match the most recent Lights Off timestamp preceding a sleep/nap bout within 2 hours."""
+    active = [b for b in bouts if b["status"] != "rejected"]
+    for lo_ts in reversed(lights_off_list):
+        for b in active:
+            diff_min = (b["ts_start_ms"] - lo_ts) / 60000.0
+            if 0.0 <= diff_min <= 120.0:
+                return round(diff_min, 1)
+    return None
+
+
+@app.get("/api/day")
+def get_day(
+    date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+    min_nap_minutes: Optional[float] = Query(None, ge=5.0, le=120.0),
+    enmo_threshold_mg: Optional[float] = Query(None, ge=5.0, le=60.0),
+    hr_drop_bpm: Optional[float] = Query(None, ge=0.0, le=20.0),
+    night_hour: Optional[int] = Query(None, ge=0, le=23),
+) -> Dict[str, Any]:
+    saved = db.get_settings()
+    nh = int(saved["night_hour"]) if night_hour is None else night_hour
+    eff_min_nap = saved["min_nap_minutes"] if min_nap_minutes is None else min_nap_minutes
+    eff_enmo = saved["enmo_threshold_mg"] if enmo_threshold_mg is None else enmo_threshold_mg
+    eff_hr_drop = saved["hr_drop_bpm"] if hr_drop_bpm is None else hr_drop_bpm
+
+    start_ms, end_ms = day_bounds_ms(date, nh)
+    epochs = db.get_epochs_range(start_ms, end_ms)
+    cfg = DetectorConfig(
+        min_nap_minutes=eff_min_nap,
+        enmo_threshold_mg=eff_enmo,
+        hr_drop_bpm=eff_hr_drop,
+    )
+    result = detect_sleep_bouts(epochs, cfg)
+    overrides = db.get_overrides_range(start_ms, end_ms)
+    bouts = merge_bouts_with_overrides(result["bouts"], overrides)
+
+    active_bouts = [b for b in bouts if b["status"] != "rejected"]
+    main_sleep_min = round(sum(b["duration_min"] for b in active_bouts if b["kind"] == "main_sleep"), 1)
+    naps = [b for b in active_bouts if b["kind"] == "nap"]
+    nap_min = round(sum(b["duration_min"] for b in naps), 1)
+    total_rest_min = round(main_sleep_min + nap_min, 1)
+
+    lights_off_events = db.get_lights_off_range(start_ms, end_ms)
+    onset_latency = compute_onset_latency_min(lights_off_events, bouts)
+
+    return {
+        "date": date,
+        "night_hour": nh,
+        "day_start_ms": start_ms,
+        "day_end_ms": end_ms,
+        "settings": saved,
+        "awake_hr_baseline": result["awake_hr_baseline"],
+        "stages": result.get(
+            "stages",
+            {"deep_min": 0.0, "core_min": 0.0, "light_min": 0.0, "awake_in_bout_min": 0.0},
+        ),
+        "totals": {
+            "total_rest_min": total_rest_min,
+            "main_sleep_min": main_sleep_min,
+            "nap_min": nap_min,
+            "nap_count": len(naps),
+            "epoch_count": len(epochs),
+            "onset_latency_min": onset_latency,
+            "min_sleep_hr": min(
+                (b["min_hr"] for b in active_bouts if b.get("min_hr") is not None),
+                default=None,
+            ),
+            "avg_sleep_hr": (
+                round(
+                    sum(b["avg_hr"] * b["duration_min"] for b in active_bouts if b.get("avg_hr") is not None)
+                    / max(1.0, sum(b["duration_min"] for b in active_bouts if b.get("avg_hr") is not None)),
+                    1,
+                )
+                if any(b.get("avg_hr") is not None for b in active_bouts)
+                else None
+            ),
+        },
+        "lights_off_events": lights_off_events,
+        "journal": db.get_journal(date),
+        "bouts": bouts,
+        "epochs": result["scored_epochs"],
+        "devices": db.get_devices(),
+        "raw_sessions": db.list_raw_sessions(20),
+    }
+
+
+@app.get("/api/summary")
+def get_summary(
+    end_date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+    days: int = Query(7, ge=1, le=30),
+    min_nap_minutes: Optional[float] = Query(None),
+    enmo_threshold_mg: Optional[float] = Query(None),
+    hr_drop_bpm: Optional[float] = Query(None),
+    night_hour: Optional[int] = Query(None),
+) -> Dict[str, Any]:
+    saved = db.get_settings()
+    nh = int(saved["night_hour"]) if night_hour is None else night_hour
+    goal_min = float(saved["sleep_goal_min"])
+    cfg = DetectorConfig(
+        min_nap_minutes=saved["min_nap_minutes"] if min_nap_minutes is None else min_nap_minutes,
+        enmo_threshold_mg=saved["enmo_threshold_mg"] if enmo_threshold_mg is None else enmo_threshold_mg,
+        hr_drop_bpm=saved["hr_drop_bpm"] if hr_drop_bpm is None else hr_drop_bpm,
+    )
+    end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+    daily = []
+    bank_min = 0.0
+    nap_repaid_min = 0.0
+    tracked_days = 0
+
+    for offset in range(days - 1, -1, -1):
+        d = (end_dt - timedelta(days=offset)).strftime("%Y-%m-%d")
+        s_ms, e_ms = day_bounds_ms(d, nh)
+        epochs = db.get_epochs_range(s_ms, e_ms)
+        res = detect_sleep_bouts(epochs, cfg)
+        bouts = merge_bouts_with_overrides(res["bouts"], db.get_overrides_range(s_ms, e_ms))
+        active = [b for b in bouts if b["status"] != "rejected"]
+        main_m = round(sum(b["duration_min"] for b in active if b["kind"] == "main_sleep"), 1)
+        nap_m = round(sum(b["duration_min"] for b in active if b["kind"] == "nap"), 1)
+        tot_m = round(main_m + nap_m, 1)
+        if tot_m > 0:
+            tracked_days += 1
+            bank_min += (tot_m - goal_min)
+            nap_repaid_min += nap_m
+        daily.append(
+            {
+                "date": d,
+                "main_sleep_min": main_m,
+                "nap_min": nap_m,
+                "total_rest_min": tot_m,
+                "nap_count": sum(1 for b in active if b["kind"] == "nap"),
+                "goal_pct": round((tot_m / goal_min) * 100.0, 1) if goal_min > 0 else 0.0,
+            }
+        )
+    return {
+        "days": daily,
+        "sleep_goal_min": goal_min,
+        "sleep_bank": {
+            "balance_min": round(bank_min, 1),
+            "nap_contribution_min": round(nap_repaid_min, 1),
+            "tracked_days": tracked_days,
+        },
+    }
+
+
+@app.post("/api/bouts/review")
+def review_bout(payload: BoutReviewPayload) -> Dict[str, Any]:
+    if payload.kind not in ("main_sleep", "nap"):
+        raise HTTPException(400, "kind must be 'main_sleep' or 'nap'")
+    if payload.status not in ("confirmed", "rejected", "manual"):
+        raise HTTPException(400, "status must be 'confirmed', 'rejected', or 'manual'")
+    if payload.ts_end_ms <= payload.ts_start_ms:
+        raise HTTPException(400, "ts_end_ms must be after ts_start_ms")
+    saved = db.save_override(
+        bout_key=payload.bout_key,
+        ts_start_ms=payload.ts_start_ms,
+        ts_end_ms=payload.ts_end_ms,
+        kind=payload.kind,
+        status=payload.status,
+        note=payload.note,
+    )
+    return {"ok": True, "override": saved}
+
+
+@app.get("/api/export/epochs.csv")
+def export_epochs_csv(
+    date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+) -> PlainTextResponse:
+    s_ms, e_ms = day_bounds_ms(date)
+    epochs = db.get_epochs_range(s_ms, e_ms)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "ts_start_ms",
+            "ts_end_ms",
+            "iso_start",
+            "enmo_mg",
+            "acc_std_mg",
+            "angle_z_deg",
+            "angle_z_change_deg",
+            "hr_mean",
+            "hr_min",
+            "hr_max",
+            "hr_samples",
+            "on_body",
+            "acc_samples",
+        ]
+    )
+    for e in epochs:
+        iso = datetime.fromtimestamp(e["ts_start_ms"] / 1000.0).isoformat()
+        writer.writerow(
+            [
+                e["ts_start_ms"],
+                e["ts_end_ms"],
+                iso,
+                round(e["enmo_mg"], 3),
+                round(e["acc_std_mg"], 3),
+                round(e["angle_z_deg"], 2),
+                round(e["angle_z_change_deg"], 2),
+                "" if e["hr_mean"] is None else round(e["hr_mean"], 2),
+                "" if e["hr_min"] is None else round(e["hr_min"], 2),
+                "" if e["hr_max"] is None else round(e["hr_max"], 2),
+                e["hr_samples"],
+                int(e["on_body"]),
+                e["acc_samples"],
+            ]
+        )
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="epochs_{date}.csv"'},
+    )
+
+
+@app.get("/api/export/raw/{session_id}")
+def download_raw_session(session_id: int) -> FileResponse:
+    sess = db.get_raw_session(session_id)
+    if not sess or not Path(sess["file_path"]).exists():
+        raise HTTPException(404, "Raw session file not found")
+    return FileResponse(sess["file_path"], filename=sess["filename"], media_type="application/gzip")
+
+
+@app.post("/api/demo/seed")
+def seed_demo(
+    date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+    days: int = Query(7, ge=1, le=7),
+) -> Dict[str, Any]:
+    """
+    Generate a realistic multi-day Pixel Watch 3 dataset demonstrating:
+      - Nighttime main sleep + daytime naps (outside preset windows!)
+      - Off-wrist charging (rejected) & motionless awake sitting (rejected)
+    """
+    end_dt = datetime.strptime(date, "%Y-%m-%d")
+    day_profiles = [
+        # (main_start, main_end, naps_list) in minutes from 21:00 previous evening (Night Hour=21)
+        # e.g. 90 = 22:30, 480 = 05:00, 555 = 06:15, 1030 = 14:10, 1340 = 19:20
+        (135, 555, [(1030, 1085), (1340, 1370)]), # today: 23:15-06:15 (7h00m? -> 23:15-06:15=7h, let's do 23:30-05:15=5h45m + 55m + 30m)
+        (105, 540, [(1000, 1045)]),               # -1d: 22:45-06:00 (7h15m) + 45m nap = 8h00m
+        (180, 510, [(1060, 1100)]),               # -2d: 00:00-05:30 (5h30m) + 40m nap = 6h10m
+        (120, 560, [(1080, 1110)]),               # -3d: 23:00-06:20 (7h20m) + 30m nap = 7h50m
+        (165, 510, [(970, 1010), (1290, 1315)]),  # -4d: 23:45-05:30 (5h45m) + 40m + 25m = 6h50m
+        (90, 540, [(1020, 1065)]),                # -5d: 22:30-06:00 (7h30m) + 45m nap = 8h15m
+        (110, 550, [(1040, 1080)]),               # -6d: 22:50-06:10 (7h20m) + 40m nap = 8h00m
+    ]
+    day_profiles[0] = (150, 495, [(1030, 1085), (1340, 1370)])  # 23:30-05:15 (5h45m) + 14:10-15:05 (55m) + 19:20-19:50 (30m) = 7h10m
+
+    total_inserted = 0
+    for offset in range(days):
+        d_str = (end_dt - timedelta(days=offset)).strftime("%Y-%m-%d")
+        main_s, main_e, naps = day_profiles[offset % len(day_profiles)]
+        rng = random.Random(42 + offset)
+        start_ms, _ = day_bounds_ms(d_str, night_hour=21)
+        epochs: List[Dict[str, Any]] = []
+        prev_angle = 12.0
+
+        for i in range(2880):
+            ts_start = start_ms + i * 30_000
+            ts_end = ts_start + 30_000
+            minute_of_day = i * 0.5  # minutes since 21:00 previous evening
+
+            in_main_sleep = main_s <= minute_of_day < main_e
+            in_charging = 660 <= minute_of_day < 705    # 08:00 - 08:45 (off-wrist)
+            in_tv_still = 840 <= minute_of_day < 875    # 11:00 - 11:35 (awake still)
+            in_nap = any(ns <= minute_of_day < ne for ns, ne in naps)
+
+            if in_charging:
+                on_body = False
+                enmo = rng.uniform(0.2, 1.5)
+                acc_std = rng.uniform(0.1, 0.8)
+                angle = 88.0
+                hr = None
+            elif in_main_sleep:
+                on_body = True
+                if (main_s + 180) <= minute_of_day < (main_s + 182):
+                    enmo = rng.uniform(28, 45)
+                    acc_std = rng.uniform(20, 35)
+                    angle = prev_angle + rng.uniform(-18, 18)
+                    hr = rng.uniform(62, 66)
+                else:
+                    cycle = math.sin((minute_of_day - main_s) / 28.0)
+                    enmo = rng.uniform(2.5, 5.5) if cycle < -0.2 else rng.uniform(5.0, 10.5)
+                    acc_std = rng.uniform(1.8, 7.0)
+                    angle = prev_angle + (rng.uniform(-0.8, 0.8) if cycle < -0.2 else rng.uniform(-2.0, 2.0))
+                    hr = 54.0 + 4.0 * cycle + rng.uniform(-1.2, 1.2)
+            elif in_nap:
+                on_body = True
+                enmo = rng.uniform(3.2, 9.8)
+                acc_std = rng.uniform(2.2, 7.5)
+                angle = prev_angle + rng.uniform(-1.5, 1.5)
+                hr = rng.uniform(56.0, 61.5)
+            elif in_tv_still:
+                on_body = True
+                enmo = rng.uniform(6.0, 14.0)
+                acc_std = rng.uniform(4.0, 10.0)
+                angle = prev_angle + rng.uniform(-2.0, 2.0)
+                hr = rng.uniform(73.0, 79.0)
+            else:
+                on_body = True
+                enmo = rng.uniform(22.0, 110.0)
+                acc_std = rng.uniform(16.0, 65.0)
+                angle = rng.uniform(-45.0, 45.0)
+                hr = rng.uniform(69.0, 92.0)
+
+            angle_delta = abs(angle - prev_angle)
+            prev_angle = angle
+
+            epochs.append(
+                {
+                    "ts_start_ms": ts_start,
+                    "ts_end_ms": ts_end,
+                    "enmo_mg": round(enmo, 2),
+                    "acc_std_mg": round(acc_std, 2),
+                    "angle_z_deg": round(angle, 2),
+                    "angle_z_change_deg": round(angle_delta, 2),
+                    "hr_mean": None if hr is None else round(hr, 1),
+                    "hr_min": None if hr is None else round(hr - 1.5, 1),
+                    "hr_max": None if hr is None else round(hr + 1.5, 1),
+                    "hr_samples": 0 if hr is None else 25,
+                    "on_body": on_body,
+                    "acc_samples": 300,
+                }
+            )
+
+        total_inserted += db.upsert_epochs("Pixel_Watch_3_demo", "Pixel Watch 3 (Demo)", epochs, is_demo=1)
+    return {"ok": True, "date": date, "days": days, "inserted": total_inserted}
+
+
+@app.delete("/api/demo/clear")
+def clear_demo() -> Dict[str, Any]:
+    deleted = db.clear_demo_data()
+    return {"ok": True, "deleted": deleted}
+
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")

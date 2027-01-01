@@ -1,0 +1,988 @@
+const state = {
+  date: new Date().toISOString().slice(0, 10),
+  clockMode: 24, // 24 (full day + naps) or 12 (classic analog)
+  innerMode: "rest", // 'rest' (Total/Naps/Main/HR) | 'stages' (Sleep/Light/Deep/MinHR)
+  sleepGoalMin: 480,
+  nightHour: 21,
+  minNap: 15,
+  enmo: 18,
+  hrDrop: 4,
+  journalTags: new Set(),
+  dayData: null,
+  summaryData: null,
+};
+
+function goalColor(pct) {
+  if (pct <= 0) return "#263344";
+  if (pct < 0.65) return "#ff5e6c";   // Red: short rest
+  if (pct < 0.88) return "#f0b429";   // Amber/Gold: below goal
+  if (pct <= 1.05) return "#2cd456";  // Emerald: goal met
+  return "#3898ff";                   // Blue: exceptional credit
+}
+
+function fmtSigned(mins) {
+  const m = Math.round(mins || 0);
+  const sign = m >= 0 ? "+" : "-";
+  const a = Math.abs(m);
+  const h = Math.floor(a / 60);
+  const r = a % 60;
+  return h > 0 ? `${sign}${h}h ${r}m` : `${sign}${r}m`;
+}
+
+function fmtHM(mins) {
+  const m = Math.round(mins || 0);
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return `${h}h ${String(r).padStart(2, "0")}min.`;
+}
+
+function fmtColon(mins) {
+  const m = Math.round(mins || 0);
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return `${h}:${String(r).padStart(2, "0")}`;
+}
+
+function fmtShort(mins) {
+  const m = Math.round(mins || 0);
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return h > 0 ? `${h}h ${r}m` : `${r}m`;
+}
+
+function fmtTime12(tsMs) {
+  const d = new Date(tsMs);
+  let h = d.getHours();
+  const m = String(d.getMinutes()).padStart(2, "0");
+  const ap = h >= 12 ? "pm" : "am";
+  h = h % 12 || 12;
+  return `${h}:${m} ${ap}`;
+}
+
+function fmtTime24(tsMs) {
+  return new Date(tsMs).toTimeString().slice(0, 5);
+}
+
+function fmtLongDate(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  return d.toLocaleDateString("en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).toUpperCase();
+}
+
+function fmtWeekday(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  return d.toLocaleDateString("en-US", { weekday: "short" });
+}
+
+async function fetchJson(url, opts = {}) {
+  const res = await fetch(url, opts);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function refreshAll() {
+  const q = new URLSearchParams({
+    date: state.date,
+    min_nap_minutes: String(state.minNap),
+    enmo_threshold_mg: String(state.enmo),
+    hr_drop_bpm: String(state.hrDrop),
+    night_hour: String(state.nightHour),
+  });
+  const sq = new URLSearchParams({
+    end_date: state.date,
+    days: "7",
+    min_nap_minutes: String(state.minNap),
+    enmo_threshold_mg: String(state.enmo),
+    hr_drop_bpm: String(state.hrDrop),
+    night_hour: String(state.nightHour),
+  });
+
+  const [dayData, summaryData] = await Promise.all([
+    fetchJson(`/api/day?${q}`),
+    fetchJson(`/api/summary?${sq}`),
+  ]);
+  state.dayData = dayData;
+  state.summaryData = summaryData;
+  renderAll();
+}
+
+async function persistSettings() {
+  await fetchJson("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sleep_goal_min: state.sleepGoalMin,
+      night_hour: state.nightHour,
+      min_nap_minutes: state.minNap,
+      enmo_threshold_mg: state.enmo,
+      hr_drop_bpm: state.hrDrop,
+    }),
+  });
+}
+
+function renderAll() {
+  const d = state.dayData;
+  if (!d) return;
+
+  renderWeekStrip(state.summaryData);
+
+  // Hero header
+  document.getElementById("heroDate").textContent = fmtLongDate(state.date);
+  document.getElementById("heroTotal").textContent = fmtHM(d.totals.total_rest_min);
+
+  const napChip = document.getElementById("heroNapTag");
+  if (d.totals.nap_min > 0) {
+    napChip.textContent = `+${fmtShort(d.totals.nap_min)} (${d.totals.nap_count} nap${d.totals.nap_count > 1 ? "s" : ""})`;
+    napChip.classList.remove("hidden");
+  } else {
+    napChip.classList.add("hidden");
+  }
+
+  if (d.devices && d.devices.length > 0) {
+    const dev = d.devices[0];
+    document.getElementById("heroSync").textContent =
+      `${dev.model || dev.device_id} · ${d.totals.epoch_count} epochs · synced ${fmtTime24(dev.last_sync_ms)}`;
+  } else {
+    document.getElementById("heroSync").textContent = "Waiting for Pixel Watch 3 sync...";
+  }
+
+  document.getElementById("baselineBadge").textContent =
+    d.awake_hr_baseline ? `Awake HR: ${d.awake_hr_baseline} bpm` : "Awake HR: --";
+
+  // Stage breakdown totals
+  const st = d.stages || { deep_min: 0, core_min: 0, light_min: 0, awake_in_bout_min: 0 };
+  document.getElementById("stAwake").textContent = fmtShort(st.awake_in_bout_min);
+  document.getElementById("stLight").textContent = fmtShort(st.light_min);
+  document.getElementById("stCore").textContent = fmtShort(st.core_min);
+  document.getElementById("stDeep").textContent = fmtShort(st.deep_min);
+
+  // Sleep Bank & Lights Off Onset Latency
+  const bank = state.summaryData?.sleep_bank;
+  const bankEl = document.getElementById("sleepBankValue");
+  if (bank && bank.tracked_days > 0) {
+    bankEl.textContent = fmtSigned(bank.balance_min);
+    bankEl.className = `bank-val ${bank.balance_min >= 0 ? "credit" : "debt"}`;
+    document.getElementById("sleepBankSub").textContent =
+      `Goal: ${fmtShort(state.sleepGoalMin)}/day (${bank.tracked_days}d)`;
+    document.getElementById("napBankValue").textContent = `+${fmtShort(bank.nap_contribution_min)}`;
+  } else {
+    bankEl.textContent = "--";
+    bankEl.className = "bank-val";
+    document.getElementById("napBankValue").textContent = "--";
+  }
+  const nhLabel = state.nightHour === 0 ? "00:00 (Midnight)" : `${String(state.nightHour).padStart(2, "0")}:00`;
+  document.getElementById("nightHourSub").textContent = `Night Hour: ${nhLabel}`;
+
+  const onsetVal = d.totals.onset_latency_min;
+  const loEvents = d.lights_off_events || [];
+  if (onsetVal != null) {
+    document.getElementById("onsetLatencyValue").textContent = `${Math.round(onsetVal)}m`;
+    document.getElementById("onsetSub").textContent = `Lights off ${fmtTime12(loEvents[loEvents.length - 1])}`;
+  } else if (loEvents.length > 0) {
+    document.getElementById("onsetLatencyValue").textContent = fmtTime12(loEvents[loEvents.length - 1]);
+    document.getElementById("onsetSub").textContent = "Waiting for sleep onset...";
+  } else {
+    document.getElementById("onsetLatencyValue").textContent = "--";
+    document.getElementById("onsetSub").textContent = "Tap Lights Off at bedtime";
+  }
+
+  renderJournal(d.journal);
+
+  renderClockDial(d);
+  renderHypnogram(d);
+  renderSessions(d.bouts);
+  renderTimelineStrip(d);
+  renderRawSessions(d.raw_sessions || []);
+}
+
+function renderJournal(journal) {
+  const tags = new Set((journal && journal.tags) || []);
+  state.journalTags = tags;
+  document.querySelectorAll("#journalTags .tag-chip").forEach((btn) => {
+    btn.classList.toggle("active", tags.has(btn.dataset.tag));
+  });
+  const noteInput = document.getElementById("journalNote");
+  if (document.activeElement !== noteInput) {
+    noteInput.value = (journal && journal.note) || "";
+  }
+}
+
+/* ---------- 1. AutoSleep Top 7-Day Concentric Mini-Rings ---------- */
+function renderWeekStrip(summary) {
+  const el = document.getElementById("weekStrip");
+  if (!summary || !summary.days) return;
+
+  el.innerHTML = summary.days.map((day) => {
+    const rawPct = day.total_rest_min / state.sleepGoalMin;
+    const totalPct = Math.min(1, rawPct);
+    const napPct = Math.min(1, day.nap_min / 120);
+    const outerColor = goalColor(rawPct);
+    const rOut = 15;
+    const rIn = 9.5;
+    const cOut = 2 * Math.PI * rOut;
+    const cIn = 2 * Math.PI * rIn;
+    const isActive = day.date === state.date;
+
+    return `
+      <button class="day-ring-btn ${isActive ? "active" : ""}" data-date="${day.date}">
+        <span class="day-ring-label">${fmtWeekday(day.date)}</span>
+        <svg width="40" height="40" viewBox="0 0 40 40">
+          <circle cx="20" cy="20" r="${rOut}" fill="none" stroke="#1b2634" stroke-width="4.2" />
+          <circle cx="20" cy="20" r="${rOut}" fill="none" stroke="${outerColor}" stroke-width="4.2"
+            stroke-linecap="round"
+            stroke-dasharray="${cOut}"
+            stroke-dashoffset="${cOut * (1 - totalPct)}"
+            transform="rotate(-90 20 20)" />
+          <circle cx="20" cy="20" r="${rIn}" fill="none" stroke="#182230" stroke-width="3.6" />
+          <circle cx="20" cy="20" r="${rIn}" fill="none" stroke="${day.nap_min > 0 ? "#2dd4bf" : outerColor}" stroke-width="3.6"
+            stroke-linecap="round"
+            stroke-dasharray="${cIn}"
+            stroke-dashoffset="${cIn * (1 - (day.nap_min > 0 ? Math.max(0.2, napPct) : totalPct * 0.7))}"
+            transform="rotate(-90 20 20)" />
+        </svg>
+        <span class="day-ring-hours">${day.total_rest_min > 0 ? (day.total_rest_min / 60).toFixed(1) + "h" : "--"}</span>
+      </button>
+    `;
+  }).join("");
+
+  el.querySelectorAll(".day-ring-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.date = btn.dataset.date;
+      document.getElementById("datePicker").value = state.date;
+      refreshAll();
+    });
+  });
+}
+
+/* ---------- 2. AutoSleep Circular 12h / 24h Sleep Clock Dial ---------- */
+function renderClockDial(d) {
+  const canvas = document.getElementById("clockCanvas");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width;
+  const H = canvas.height;
+  const cx = W / 2;
+  const cy = H / 2;
+  ctx.clearRect(0, 0, W, H);
+
+  const outerR = W * 0.43;
+  const trackWidth = 26;
+  const hoursInDial = state.clockMode; // 24 or 12
+
+  const angleForMs = (tsMs) => {
+    const dt = new Date(tsMs);
+    const hrs = dt.getHours() + dt.getMinutes() / 60 + dt.getSeconds() / 3600;
+    const frac = (hrs % hoursInDial) / hoursInDial;
+    return -Math.PI / 2 + frac * Math.PI * 2;
+  };
+
+  // Pure OLED clock face background
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR + trackWidth / 2 + 6, 0, Math.PI * 2);
+  ctx.fillStyle = "#030508";
+  ctx.fill();
+
+  // Outer dial track ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.strokeStyle = "#171f2a";
+  ctx.lineWidth = trackWidth;
+  ctx.stroke();
+
+  // Off-wrist markers on track
+  const epochs = d.epochs || [];
+  for (const e of epochs) {
+    if (!e.on_body) {
+      const a1 = angleForMs(e.ts_start_ms);
+      const a2 = angleForMs(e.ts_end_ms);
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, a1, a2);
+      ctx.strokeStyle = "rgba(255, 94, 108, 0.35)";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+    }
+  }
+
+  // Draw sleep & nap arcs around the clock dial
+  for (const b of d.bouts) {
+    if (b.status === "rejected") continue;
+    let a1 = angleForMs(b.ts_start_ms);
+    let a2 = angleForMs(b.ts_end_ms);
+    if (a2 <= a1) a2 += Math.PI * 2;
+
+    // Subtle outer glow
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, a1, a2);
+    if (b.kind === "main_sleep") {
+      ctx.strokeStyle = "#2cd456";
+    } else if (b.status === "candidate") {
+      ctx.strokeStyle = "#f0b429";
+    } else {
+      ctx.strokeStyle = "#2dd4bf";
+    }
+    ctx.lineWidth = trackWidth - 4;
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.lineCap = "butt";
+
+    // Overlay in-bout awake notches in muted gray (AutoSleep detail!)
+    for (const e of epochs) {
+      if (e.ts_start_ms >= b.ts_start_ms && e.ts_end_ms <= b.ts_end_ms && e.stage === "awake") {
+        const ea1 = angleForMs(e.ts_start_ms);
+        const ea2 = angleForMs(e.ts_end_ms);
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, ea1, ea2);
+        ctx.strokeStyle = "#6c7682";
+        ctx.lineWidth = trackWidth - 6;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Crisp inner white rim + tick marks + hour numbers
+  const rimR = outerR - trackWidth / 2 - 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rimR, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const totalTicks = hoursInDial === 24 ? 48 : 60;
+  for (let i = 0; i < totalTicks; i++) {
+    const a = -Math.PI / 2 + (i / totalTicks) * Math.PI * 2;
+    const isMajor = hoursInDial === 24 ? i % 2 === 0 : i % 5 === 0;
+    const r1 = rimR - 2;
+    const r2 = rimR - (isMajor ? 12 : 6);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+    ctx.strokeStyle = isMajor ? "rgba(255, 255, 255, 0.55)" : "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = isMajor ? 2 : 1;
+    ctx.stroke();
+  }
+
+  // Hour labels around inside of rim
+  ctx.fillStyle = "#b9c7da";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const labelR = rimR - 28;
+  const step = hoursInDial === 24 ? 2 : 1;
+  for (let h = 0; h < hoursInDial; h += step) {
+    const a = -Math.PI / 2 + (h / hoursInDial) * Math.PI * 2;
+    const isCardinal = h % (hoursInDial / 4) === 0;
+    ctx.font = isCardinal ? "700 20px -apple-system, sans-serif" : "600 15px -apple-system, sans-serif";
+    ctx.fillStyle = isCardinal ? "#ffffff" : "#8e9fb4";
+    const text = hoursInDial === 12 ? (h === 0 ? "12" : String(h)) : String(h).padStart(2, "0");
+    ctx.fillText(text, cx + Math.cos(a) * labelR, cy + Math.sin(a) * labelR);
+  }
+
+  // 4 AutoSleep Diamond Inner Ring Gauges
+  const gaugeDist = W * 0.145;
+  const gaugeR = W * 0.095;
+  const st = d.stages || { deep_min: 0, core_min: 0, light_min: 0 };
+
+  let gauges;
+  if (state.innerMode === "rest") {
+    document.getElementById("innerModeHint").textContent = "Center ↻: Rest & Naps";
+    gauges = [
+      {
+        x: cx, y: cy - gaugeDist,
+        val: fmtColon(d.totals.total_rest_min),
+        label: "Total",
+        pct: Math.min(1, d.totals.total_rest_min / state.sleepGoalMin),
+        color: goalColor(d.totals.total_rest_min / state.sleepGoalMin),
+        badge: "☾",
+      },
+      {
+        x: cx - gaugeDist, y: cy,
+        val: fmtColon(d.totals.nap_min),
+        label: `${d.totals.nap_count} Nap${d.totals.nap_count === 1 ? "" : "s"}`,
+        pct: Math.min(1, d.totals.nap_min / 90),
+        color: d.totals.nap_min > 0 ? "#2dd4bf" : "#445468",
+        badge: "☀",
+      },
+      {
+        x: cx + gaugeDist, y: cy,
+        val: fmtColon(d.totals.main_sleep_min),
+        label: "Main",
+        pct: Math.min(1, d.totals.main_sleep_min / state.sleepGoalMin),
+        color: "#2cd456",
+        badge: "Z",
+      },
+      {
+        x: cx, y: cy + gaugeDist,
+        val: d.totals.avg_sleep_hr != null ? String(Math.round(d.totals.avg_sleep_hr)) : "--",
+        label: "bpm",
+        pct: d.totals.avg_sleep_hr != null ? Math.min(1, Math.max(0.25, 1 - (d.totals.avg_sleep_hr - 40) / 60)) : 0,
+        color: "#3898ff",
+        badge: "♥",
+      },
+    ];
+  } else {
+    document.getElementById("innerModeHint").textContent = "Center ↻: Estimated Stages";
+    gauges = [
+      {
+        x: cx, y: cy - gaugeDist,
+        val: fmtColon(d.totals.total_rest_min),
+        label: "Sleep",
+        pct: Math.min(1, d.totals.total_rest_min / state.sleepGoalMin),
+        color: goalColor(d.totals.total_rest_min / state.sleepGoalMin),
+        badge: "☾",
+      },
+      {
+        x: cx - gaugeDist, y: cy,
+        val: fmtColon(st.light_min),
+        label: "Light",
+        pct: Math.min(1, st.light_min / 120),
+        color: "#46c8ff",
+        badge: "L",
+      },
+      {
+        x: cx + gaugeDist, y: cy,
+        val: fmtColon(st.deep_min),
+        label: "Deep",
+        pct: Math.min(1, st.deep_min / 120),
+        color: "#2cd456",
+        badge: "D",
+      },
+      {
+        x: cx, y: cy + gaugeDist,
+        val: d.totals.min_sleep_hr != null ? String(Math.round(d.totals.min_sleep_hr)) : "--",
+        label: "min bpm",
+        pct: d.totals.min_sleep_hr != null ? 0.78 : 0,
+        color: "#3898ff",
+        badge: "♥",
+      },
+    ];
+  }
+
+  for (const g of gauges) {
+    drawInnerGauge(ctx, g.x, g.y, gaugeR, g.val, g.label, g.pct, g.color, g.badge);
+  }
+}
+
+function drawInnerGauge(ctx, x, y, r, valueText, labelText, pct, color, badge) {
+  // Light center circle (signature AutoSleep high-contrast pill!)
+  ctx.beginPath();
+  ctx.arc(x, y, r - 11, 0, Math.PI * 2);
+  ctx.fillStyle = "#e8eef5";
+  ctx.fill();
+
+  // Outer gauge background ring
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = "#1d2735";
+  ctx.lineWidth = 17;
+  ctx.stroke();
+
+  // Colored progress arc
+  if (pct > 0) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 17;
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.lineCap = "butt";
+  }
+
+  // Value + label inside light circle
+  ctx.fillStyle = "#0a0f16";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "800 22px -apple-system, sans-serif";
+  ctx.fillText(valueText, x, y - 7);
+  ctx.font = "650 13px -apple-system, sans-serif";
+  ctx.fillStyle = "#334155";
+  ctx.fillText(labelText, x, y + 16);
+
+  // Small icon badge on ring top
+  ctx.fillStyle = "#05090e";
+  ctx.font = "700 12px -apple-system, sans-serif";
+  ctx.fillText(badge, x, y - r);
+}
+
+/* ---------- 3. Watch-style Stepped Sleep Stages Hypnogram ---------- */
+function renderHypnogram(d) {
+  const canvas = document.getElementById("hypnoCanvas");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const epochs = d.epochs || [];
+  const padL = 16;
+  const padR = 16;
+  const padT = 16;
+  const padB = 26;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const rowH = plotH / 4;
+  const rowY = {
+    awake: padT + rowH * 0.15,
+    light: padT + rowH * 1.15,
+    core: padT + rowH * 2.15,
+    deep: padT + rowH * 3.15,
+  };
+  const colors = {
+    awake: "#ff5e6c",
+    light: "#46c8ff",
+    core: "#3898ff",
+    deep: "#5b5ef5",
+  };
+
+  // Horizontal subtle guide bands
+  ctx.strokeStyle = "rgba(130, 147, 168, 0.12)";
+  ctx.lineWidth = 1;
+  for (let r = 0; r <= 4; r++) {
+    const y = padT + r * rowH;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+  }
+
+  // Time labels across the 24h attribution window (starts at night_hour)
+  ctx.fillStyle = "#7a8da6";
+  ctx.font = "11px -apple-system, sans-serif";
+  const startH = d.night_hour ?? 0;
+  for (let h = 0; h <= 24; h += 4) {
+    const x = padL + (h / 24) * plotW;
+    const dispH = (startH + h) % 24;
+    ctx.fillText(`${String(dispH).padStart(2, "0")}:00`, Math.min(W - 36, x), H - 7);
+  }
+
+  if (!epochs.length) {
+    ctx.fillStyle = "#7a8da6";
+    ctx.font = "12.5px -apple-system, sans-serif";
+    ctx.fillText("Load demo or sync watch to render 24h sleep & nap stages", padL + 12, H / 2);
+    return;
+  }
+
+  const daySpan = d.day_end_ms - d.day_start_ms;
+  const activeBouts = (d.bouts || []).filter((b) => b.status !== "rejected");
+
+  // Highlight nap intervals softly so daytime naps pop out
+  for (const b of activeBouts) {
+    if (b.kind === "nap") {
+      const x1 = padL + ((b.ts_start_ms - d.day_start_ms) / daySpan) * plotW;
+      const x2 = padL + ((b.ts_end_ms - d.day_start_ms) / daySpan) * plotW;
+      ctx.fillStyle = "rgba(45, 212, 191, 0.12)";
+      ctx.fillRect(x1, padT, Math.max(3, x2 - x1), plotH);
+    }
+  }
+
+  // Draw stepped bars only inside active sleep/nap bouts (keeps hypnogram crisp like WatchOS)
+  let prevX = null;
+  let prevY = null;
+  for (const e of epochs) {
+    const inBout = activeBouts.some((b) => e.ts_start_ms >= b.ts_start_ms && e.ts_end_ms <= b.ts_end_ms);
+    if (!inBout) {
+      prevX = null;
+      prevY = null;
+      continue;
+    }
+    const stage = e.stage || "core";
+    const x1 = padL + ((e.ts_start_ms - d.day_start_ms) / daySpan) * plotW;
+    const x2 = padL + ((e.ts_end_ms - d.day_start_ms) / daySpan) * plotW;
+    const y = rowY[stage] ?? rowY.core;
+    const h = rowH * 0.7;
+
+    if (prevX != null && prevY != null && Math.abs(x1 - prevX) < 6 && prevY !== y) {
+      ctx.strokeStyle = "rgba(120, 175, 255, 0.32)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, prevY + h / 2);
+      ctx.lineTo(x1, y + h / 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = colors[stage] || colors.core;
+    ctx.fillRect(x1, y, Math.max(1.5, x2 - x1 + 0.5), h);
+    prevX = x2;
+    prevY = y;
+  }
+}
+
+/* ---------- 4. AutoSleep Session Cards ---------- */
+function renderSessions(bouts) {
+  const el = document.getElementById("boutsList");
+  if (!bouts || bouts.length === 0) {
+    el.innerHTML = `<div class="empty-box">No sleep or nap bouts detected for ${state.date}.</div>`;
+    return;
+  }
+
+  el.innerHTML = bouts.map((b) => {
+    const barClass =
+      b.status === "rejected" ? "rejected" :
+      b.kind === "main_sleep" ? "" :
+      b.status === "candidate" ? "candidate" : "nap";
+    const kindText = b.kind === "main_sleep" ? "Asleep" : (b.status === "candidate" ? "Candidate Nap" : "Nap");
+    const effText = b.efficiency_pct != null ? ` · ${b.efficiency_pct}% efficiency` : "";
+    const hrText = b.avg_hr != null ? ` · ${b.avg_hr} bpm` : "";
+    const noteText = b.note ? ` · "${b.note}"` : "";
+
+    return `
+      <div class="session-card ${b.status === "rejected" ? "rejected" : ""}">
+        <div class="session-left">
+          <div class="session-bar ${barClass}"></div>
+          <div>
+            <div class="session-time">${fmtTime12(b.ts_start_ms)} &ndash; ${fmtTime12(b.ts_end_ms)}</div>
+            <div class="session-meta">${kindText} ${fmtHM(b.duration_min)}${effText}${hrText}${noteText}</div>
+          </div>
+        </div>
+        <div class="session-actions">
+          ${b.status !== "confirmed" ? `<button class="act-btn act-ok" data-act="confirm" data-key="${b.bout_key}">Confirm</button>` : ""}
+          <button class="act-btn" data-act="flip" data-key="${b.bout_key}">${b.kind === "nap" ? "Main" : "Nap"}</button>
+          ${b.status !== "rejected" ? `<button class="act-btn act-no" data-act="reject" data-key="${b.bout_key}">Reject</button>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  el.querySelectorAll("button[data-act]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const key = btn.dataset.key;
+      const act = btn.dataset.act;
+      const bout = state.dayData.bouts.find((x) => x.bout_key === key);
+      if (!bout) return;
+      const nextKind = act === "flip" ? (bout.kind === "nap" ? "main_sleep" : "nap") : bout.kind;
+      const nextStatus = act === "reject" ? "rejected" : "confirmed";
+      await fetchJson("/api/bouts/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bout_key: bout.bout_key,
+          ts_start_ms: bout.ts_start_ms,
+          ts_end_ms: bout.ts_end_ms,
+          kind: nextKind,
+          status: nextStatus,
+          note: bout.note || "",
+        }),
+      });
+      await refreshAll();
+    });
+  });
+}
+
+/* ---------- 5. Bottom 24h HR & Motion Strip ---------- */
+function renderTimelineStrip(d) {
+  const canvas = document.getElementById("timelineCanvas");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 42, padR = 14, padT = 14, padB = 26;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const dayStart = d.day_start_ms;
+  const daySpan = d.day_end_ms - dayStart;
+  const xOf = (ts) => padL + ((ts - dayStart) / daySpan) * plotW;
+  const yOfHr = (bpm) => padT + plotH - ((Math.max(40, Math.min(125, bpm)) - 40) / 85) * plotH;
+
+  ctx.strokeStyle = "rgba(130, 147, 168, 0.12)";
+  ctx.fillStyle = "#7a8da6";
+  ctx.font = "10.5px -apple-system, sans-serif";
+  const startH = d.night_hour ?? 0;
+  for (let hr = 0; hr <= 24; hr += 2) {
+    const x = padL + (hr / 24) * plotW;
+    ctx.beginPath();
+    ctx.moveTo(x, padT);
+    ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    const dispH = (startH + hr) % 24;
+    ctx.fillText(`${String(dispH).padStart(2, "0")}:00`, x - 12, H - 8);
+  }
+  for (const tick of [50, 75, 100]) {
+    ctx.fillText(String(tick), 8, yOfHr(tick) + 3);
+  }
+
+  for (const b of d.bouts || []) {
+    if (b.status === "rejected") continue;
+    const x1 = xOf(b.ts_start_ms);
+    const x2 = xOf(b.ts_end_ms);
+    ctx.fillStyle =
+      b.kind === "main_sleep" ? "rgba(44, 212, 86, 0.18)" :
+      b.status === "candidate" ? "rgba(240, 180, 41, 0.2)" : "rgba(45, 212, 191, 0.2)";
+    ctx.fillRect(x1, padT, Math.max(2, x2 - x1), plotH);
+  }
+
+  const epochs = d.epochs || [];
+  for (const e of epochs) {
+    const x = xOf(e.ts_start_ms);
+    if (!e.on_body) {
+      ctx.fillStyle = "rgba(255, 94, 108, 0.5)";
+      ctx.fillRect(x, 4, 2, 6);
+      continue;
+    }
+    const bh = Math.min(plotH * 0.35, (e.enmo_mg / 120) * (plotH * 0.35));
+    ctx.fillStyle = "rgba(130, 147, 168, 0.32)";
+    ctx.fillRect(x, padT + plotH - bh, 1.4, bh);
+  }
+
+  ctx.strokeStyle = "#3898ff";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  let down = false, lastTs = 0;
+  for (const e of epochs) {
+    if (!e.on_body || e.hr_mean == null) { down = false; continue; }
+    const x = xOf(e.ts_start_ms);
+    const y = yOfHr(e.hr_mean);
+    if (!down || e.ts_start_ms - lastTs > 180_000) { ctx.moveTo(x, y); down = true; }
+    else ctx.lineTo(x, y);
+    lastTs = e.ts_start_ms;
+  }
+  ctx.stroke();
+}
+
+function renderRawSessions(sessions) {
+  const el = document.getElementById("rawSessionsList");
+  if (!sessions.length) {
+    el.innerHTML = `<div class="empty-box small">No raw 25 Hz files uploaded yet.</div>`;
+    return;
+  }
+  el.innerHTML = sessions.map((s) => `
+    <div class="raw-row">
+      <div>
+        <strong>${s.filename}</strong>
+        <div class="panel-sub">${(s.size_bytes / 1024).toFixed(1)} KB · ${fmtTime24(s.uploaded_at_ms)}</div>
+      </div>
+      <a class="act-btn" href="/api/export/raw/${s.id}">.gz</a>
+    </div>
+  `).join("");
+}
+
+/* ---------- Tooltips for Clock Dial & 24h Strip ---------- */
+function findNearestEpoch(targetTs) {
+  const arr = state.dayData?.epochs || [];
+  if (!arr.length) return null;
+  let lo = 0, hi = arr.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid].ts_start_ms < targetTs) lo = mid + 1;
+    else hi = mid;
+  }
+  const e = arr[lo];
+  return e && Math.abs(e.ts_start_ms - targetTs) <= 180_000 ? e : null;
+}
+
+function setupInteractions() {
+  const clockCanvas = document.getElementById("clockCanvas");
+  const clockTip = document.getElementById("clockTooltip");
+  clockCanvas.addEventListener("mousemove", (ev) => {
+    const d = state.dayData;
+    if (!d || !d.epochs?.length || state.clockMode !== 24) {
+      clockTip.classList.add("hidden");
+      return;
+    }
+    const rect = clockCanvas.getBoundingClientRect();
+    const dx = ev.clientX - rect.left - rect.width / 2;
+    const dy = ev.clientY - rect.top - rect.height / 2;
+    const dist = Math.hypot(dx, dy);
+    const outerPx = rect.width * 0.43;
+    if (Math.abs(dist - outerPx) > 28) {
+      clockTip.classList.add("hidden");
+      return;
+    }
+    let angle = Math.atan2(dy, dx) + Math.PI / 2;
+    if (angle < 0) angle += Math.PI * 2;
+    const hoverHour = (angle / (Math.PI * 2)) * 24;
+    const nh = d.night_hour ?? 0;
+    const offsetHours = nh === 0 ? hoverHour : ((hoverHour - nh + 24) % 24);
+    const e = findNearestEpoch(d.day_start_ms + offsetHours * 3600_000);
+    if (!e) { clockTip.classList.add("hidden"); return; }
+
+    clockTip.innerHTML = `
+      <div><strong>${fmtTime12(e.ts_start_ms)}</strong> · ${e.on_body ? (e.stage || "awake").toUpperCase() : "<span style='color:#ff5e6c'>OFF WRIST</span>"}</div>
+      <div>HR: <strong>${e.hr_mean != null ? e.hr_mean + " bpm" : "--"}</strong></div>
+      <div>ENMO: ${e.enmo_mg.toFixed(1)} mg · Angle: ${e.angle_z_deg.toFixed(0)}&deg;</div>
+    `;
+    clockTip.classList.remove("hidden");
+    clockTip.style.left = `${Math.min(rect.width - 175, Math.max(8, ev.clientX - rect.left + 12))}px`;
+    clockTip.style.top = `${Math.max(8, ev.clientY - rect.top - 52)}px`;
+  });
+  clockCanvas.addEventListener("mouseleave", () => clockTip.classList.add("hidden"));
+
+  const tlCanvas = document.getElementById("timelineCanvas");
+  const tlTip = document.getElementById("timelineTooltip");
+  tlCanvas.addEventListener("mousemove", (ev) => {
+    const d = state.dayData;
+    if (!d || !d.epochs?.length) { tlTip.classList.add("hidden"); return; }
+    const rect = tlCanvas.getBoundingClientRect();
+    const mx = (ev.clientX - rect.left) * (tlCanvas.width / rect.width);
+    const padL = 42, padR = 14;
+    if (mx < padL || mx > tlCanvas.width - padR) { tlTip.classList.add("hidden"); return; }
+    const frac = (mx - padL) / (tlCanvas.width - padL - padR);
+    const e = findNearestEpoch(d.day_start_ms + frac * (d.day_end_ms - d.day_start_ms));
+    if (!e) { tlTip.classList.add("hidden"); return; }
+
+    tlTip.innerHTML = `
+      <div><strong>${fmtTime24(e.ts_start_ms)}</strong> · ${e.on_body ? (e.stage || "awake") : "<span style='color:#ff5e6c'>Off Wrist</span>"}</div>
+      <div>HR: <strong>${e.hr_mean != null ? e.hr_mean + " bpm" : "--"}</strong></div>
+      <div>ENMO: ${e.enmo_mg.toFixed(1)} mg · Angle: ${e.angle_z_deg.toFixed(0)}&deg;</div>
+    `;
+    tlTip.classList.remove("hidden");
+    tlTip.style.left = `${Math.min(rect.width - 180, Math.max(8, ev.clientX - rect.left + 10))}px`;
+    tlTip.style.top = `10px`;
+  });
+  tlCanvas.addEventListener("mouseleave", () => tlTip.classList.add("hidden"));
+}
+
+function init() {
+  const picker = document.getElementById("datePicker");
+  picker.value = state.date;
+  picker.addEventListener("change", () => { state.date = picker.value; refreshAll(); });
+
+  const b12 = document.getElementById("btnMode12");
+  const b24 = document.getElementById("btnMode24");
+  b12.addEventListener("click", () => {
+    state.clockMode = 12;
+    b12.classList.add("active");
+    b24.classList.remove("active");
+    if (state.dayData) renderClockDial(state.dayData);
+  });
+  b24.addEventListener("click", () => {
+    state.clockMode = 24;
+    b24.classList.add("active");
+    b12.classList.remove("active");
+    if (state.dayData) renderClockDial(state.dayData);
+  });
+
+  document.getElementById("btnInnerMode").addEventListener("click", () => {
+    state.innerMode = state.innerMode === "rest" ? "stages" : "rest";
+    if (state.dayData) renderClockDial(state.dayData);
+  });
+
+  document.getElementById("btnToggleAdjust").addEventListener("click", (ev) => {
+    const dr = document.getElementById("adjustDrawer");
+    dr.classList.toggle("hidden");
+    ev.currentTarget.classList.toggle("open", !dr.classList.contains("hidden"));
+  });
+
+  document.getElementById("btnToggleManual").addEventListener("click", (ev) => {
+    const fm = document.getElementById("manualForm");
+    fm.classList.toggle("hidden");
+    ev.currentTarget.classList.toggle("open", !fm.classList.contains("hidden"));
+  });
+
+  document.getElementById("btnDemoSeed").addEventListener("click", async () => {
+    await fetchJson(`/api/demo/seed?date=${state.date}&days=7`, { method: "POST" });
+    await refreshAll();
+  });
+  document.getElementById("btnDemoClear").addEventListener("click", async () => {
+    await fetchJson("/api/demo/clear", { method: "DELETE" });
+    await refreshAll();
+  });
+  document.getElementById("btnExportCsv").addEventListener("click", () => {
+    window.location.href = `/api/export/epochs.csv?date=${state.date}`;
+  });
+
+  const bindSlider = (id, labelId, key) => {
+    const inp = document.getElementById(id);
+    const lbl = document.getElementById(labelId);
+    inp.addEventListener("input", () => { lbl.textContent = inp.value; state[key] = Number(inp.value); });
+    inp.addEventListener("change", async () => { await persistSettings(); await refreshAll(); });
+  };
+  bindSlider("sliderMinNap", "valMinNap", "minNap");
+  bindSlider("sliderEnmo", "valEnmo", "enmo");
+  bindSlider("sliderHrDrop", "valHrDrop", "hrDrop");
+
+  document.getElementById("selectGoal").addEventListener("change", async (ev) => {
+    state.sleepGoalMin = Number(ev.target.value);
+    await persistSettings();
+    await refreshAll();
+  });
+  document.getElementById("selectNightHour").addEventListener("change", async (ev) => {
+    state.nightHour = Number(ev.target.value);
+    await persistSettings();
+    await refreshAll();
+  });
+
+  document.getElementById("btnLightsOff").addEventListener("click", async () => {
+    await fetchJson("/api/lights-off", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    await refreshAll();
+  });
+
+  const saveJournalNow = async () => {
+    const note = document.getElementById("journalNote").value;
+    await fetchJson("/api/journal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: state.date,
+        tags: Array.from(state.journalTags),
+        note,
+      }),
+    });
+    await refreshAll();
+  };
+  document.querySelectorAll("#journalTags .tag-chip").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const tag = btn.dataset.tag;
+      if (state.journalTags.has(tag)) state.journalTags.delete(tag);
+      else state.journalTags.add(tag);
+      btn.classList.toggle("active", state.journalTags.has(tag));
+      await saveJournalNow();
+    });
+  });
+  document.getElementById("btnSaveJournal").addEventListener("click", saveJournalNow);
+
+  document.getElementById("manualForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const sTime = document.getElementById("manualStart").value;
+    const eTime = document.getElementById("manualEnd").value;
+    const kind = document.getElementById("manualKind").value;
+    const note = document.getElementById("manualNote").value.trim();
+    const tsStart = new Date(`${state.date}T${sTime}:00`).getTime();
+    const tsEnd = new Date(`${state.date}T${eTime}:00`).getTime();
+    if (tsEnd <= tsStart) { alert("End time must be after start time."); return; }
+    await fetchJson("/api/bouts/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bout_key: `manual_${tsStart}_${tsEnd}`,
+        ts_start_ms: tsStart,
+        ts_end_ms: tsEnd,
+        kind,
+        status: "manual",
+        note,
+      }),
+    });
+    document.getElementById("manualForm").classList.add("hidden");
+    document.getElementById("btnToggleManual").classList.remove("open");
+    document.getElementById("manualNote").value = "";
+    await refreshAll();
+  });
+
+  fetchJson("/api/settings").then(({ settings }) => {
+    if (settings) {
+      state.sleepGoalMin = Number(settings.sleep_goal_min ?? 480);
+      state.nightHour = Number(settings.night_hour ?? 21);
+      state.minNap = Number(settings.min_nap_minutes ?? 15);
+      state.enmo = Number(settings.enmo_threshold_mg ?? 18);
+      state.hrDrop = Number(settings.hr_drop_bpm ?? 4);
+
+      document.getElementById("selectGoal").value = String(Math.round(state.sleepGoalMin));
+      document.getElementById("selectNightHour").value = String(Math.round(state.nightHour));
+      document.getElementById("sliderMinNap").value = String(state.minNap);
+      document.getElementById("valMinNap").textContent = String(state.minNap);
+      document.getElementById("sliderEnmo").value = String(state.enmo);
+      document.getElementById("valEnmo").textContent = String(state.enmo);
+      document.getElementById("sliderHrDrop").value = String(state.hrDrop);
+      document.getElementById("valHrDrop").textContent = String(state.hrDrop);
+    }
+    setupInteractions();
+    refreshAll();
+    setInterval(refreshAll, 30_000);
+  });
+}
+
+init();
