@@ -19,32 +19,33 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * M5Stack Stack-chan inspired Wear OS Tile for Mom on TV (https://tv.usdollar.win).
- * - Left Ear represents TV Status (glows orange when TV Active / 老媽電視中).
- * - Right Ear represents Bulb Status (glows warm gold when Bulb is ON).
+ * Elephant-Chan Wear OS Tile for Mom on TV (https://tv.usdollar.win).
+ * - Left Ear represents TV Status (periwinkle blue when OFF, glows orange when TV Active / 老媽電視中).
+ * - Right Ear represents Bulb Status (periwinkle blue when OFF, glows warm gold when Bulb is ON).
  * - Tapping Chan's face immediately triggers a live status sync from ropihung.
  */
 class ChanTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "4"
-        private const val ID_FACE_TV0_BULB0 = "chan_face_tv0_bulb0"
-        private const val ID_FACE_TV1_BULB0 = "chan_face_tv1_bulb0"
-        private const val ID_FACE_TV0_BULB1 = "chan_face_tv0_bulb1"
-        private const val ID_FACE_TV1_BULB1 = "chan_face_tv1_bulb1"
-        private const val ID_FACE_OFFLINE = "chan_face_offline"
+        private const val RESOURCES_VERSION = "6"
+        private const val ID_ELEPHANT_TV0_BULB0 = "chan_elephant_tv0_bulb0"
+        private const val ID_ELEPHANT_TV1_BULB0 = "chan_elephant_tv1_bulb0"
+        private const val ID_ELEPHANT_TV0_BULB1 = "chan_elephant_tv0_bulb1"
+        private const val ID_ELEPHANT_TV1_BULB1 = "chan_elephant_tv1_bulb1"
+        private const val ID_ELEPHANT_OFFLINE = "chan_elephant_offline"
         private const val CLICK_CHAN_SYNC = "chan_face_sync"
 
         private val fetchExecutor = Executors.newSingleThreadExecutor()
 
         private const val BG_OLED = "#000000"
+        private const val CYAN_STANDBY = "#38BDF8"
         private const val ORANGE_ACTIVE = "#F97316"
+        private const val GOLD_BULB = "#FBBF24"
         private const val GREEN_SYNCED = "#4ADE80"
-        private const val AMBER_LUX = "#FBBF24"
         private const val RED_OFFLINE = "#F87171"
-        private const val TEXT_WHITE = "#F8FAFC"
-        private const val TEXT_LIGHT = "#CBD5E1"
-        private const val TEXT_MUTED = "#7B8BA0"
+        private const val TEXT_WHITE = "#FFFFFF"
+        private const val SKY_SUB = "#93C5FD"
+        private const val ICE_FOOTER = "#BAE6FD"
     }
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
@@ -69,11 +70,11 @@ class ChanTileService : TileService() {
         return Futures.immediateFuture(
             ResourceBuilders.Resources.Builder()
                 .setVersion(RESOURCES_VERSION)
-                .addIdToImageMapping(ID_FACE_TV0_BULB0, resImage(R.drawable.chan_face_tv0_bulb0))
-                .addIdToImageMapping(ID_FACE_TV1_BULB0, resImage(R.drawable.chan_face_tv1_bulb0))
-                .addIdToImageMapping(ID_FACE_TV0_BULB1, resImage(R.drawable.chan_face_tv0_bulb1))
-                .addIdToImageMapping(ID_FACE_TV1_BULB1, resImage(R.drawable.chan_face_tv1_bulb1))
-                .addIdToImageMapping(ID_FACE_OFFLINE, resImage(R.drawable.chan_face_offline))
+                .addIdToImageMapping(ID_ELEPHANT_TV0_BULB0, resImage(R.drawable.chan_elephant_tv0_bulb0))
+                .addIdToImageMapping(ID_ELEPHANT_TV1_BULB0, resImage(R.drawable.chan_elephant_tv1_bulb0))
+                .addIdToImageMapping(ID_ELEPHANT_TV0_BULB1, resImage(R.drawable.chan_elephant_tv0_bulb1))
+                .addIdToImageMapping(ID_ELEPHANT_TV1_BULB1, resImage(R.drawable.chan_elephant_tv1_bulb1))
+                .addIdToImageMapping(ID_ELEPHANT_OFFLINE, resImage(R.drawable.chan_elephant_offline))
                 .build()
         )
     }
@@ -94,14 +95,14 @@ class ChanTileService : TileService() {
             .build()
 
         val faceResId = when {
-            !s.ok -> ID_FACE_OFFLINE
-            s.tvActive && s.bulbOn -> ID_FACE_TV1_BULB1
-            s.tvActive && !s.bulbOn -> ID_FACE_TV1_BULB0
-            !s.tvActive && s.bulbOn -> ID_FACE_TV0_BULB1
-            else -> ID_FACE_TV0_BULB0
+            !s.ok -> ID_ELEPHANT_OFFLINE
+            s.tvActive && s.bulbOn -> ID_ELEPHANT_TV1_BULB1
+            s.tvActive && !s.bulbOn -> ID_ELEPHANT_TV1_BULB0
+            !s.tvActive && s.bulbOn -> ID_ELEPHANT_TV0_BULB1
+            else -> ID_ELEPHANT_TV0_BULB0
         }
 
-        // Top header: Mom on TV · ● ON / ○ STANDBY
+        // Top header matching mockup: Mom on TV · O STANDBY (cyan) or ● ON (orange)
         val dotText = when {
             !s.ok -> "○ OFFLINE"
             s.tvActive -> "● ON"
@@ -110,17 +111,17 @@ class ChanTileService : TileService() {
         val dotColor = when {
             !s.ok -> RED_OFFLINE
             s.tvActive -> ORANGE_ACTIVE
-            else -> TEXT_MUTED
+            else -> CYAN_STANDBY
         }
 
         val topHeader = LayoutElementBuilders.Row.Builder()
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(textEl("Mom on TV", 10.5f, TEXT_LIGHT, bold = true))
-            .addContent(textEl(" · ", 10.5f, "#475569", bold = false))
-            .addContent(textEl(dotText, 10.0f, dotColor, bold = true))
+            .addContent(textEl("Mom on TV", 10.5f, TEXT_WHITE, bold = true))
+            .addContent(textEl(" · ", 10.5f, "#7DD3FC", bold = true))
+            .addContent(textEl(dotText, 10.2f, dotColor, bold = true))
             .build()
 
-        // Center Hero: M5Stack Stack-chan face with Left Ear (TV) & Right Ear (Bulb)
+        // Center Hero: Kawaii Elephant-Chan (Left Ear = TV, Right Ear = Bulb)
         // Tapping Chan's face triggers immediate live status sync!
         val chanFace = LayoutElementBuilders.Box.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
@@ -133,8 +134,8 @@ class ChanTileService : TileService() {
             .addContent(
                 LayoutElementBuilders.Image.Builder()
                     .setResourceId(faceResId)
-                    .setWidth(DimensionBuilders.dp(210f))
-                    .setHeight(DimensionBuilders.dp(103f))
+                    .setWidth(DimensionBuilders.dp(194f))
+                    .setHeight(DimensionBuilders.dp(105f))
                     .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT)
                     .build()
             )
@@ -143,18 +144,18 @@ class ChanTileService : TileService() {
         // Ear legend strip aligned Left (TV) <-> Right (Bulb)
         val wattsStr = String.format(Locale.US, "%.1fW", s.tvWatts)
         val tvLabel = if (s.tvActive) "◀ TV ON $wattsStr" else "◀ TV OFF $wattsStr"
-        val tvColor = if (s.tvActive) ORANGE_ACTIVE else TEXT_LIGHT
+        val tvColor = if (s.tvActive) ORANGE_ACTIVE else TEXT_WHITE
         val bulbLabel = if (s.bulbOn) "Bulb ON ▶" else "Bulb OFF ▶"
-        val bulbColor = if (s.bulbOn) AMBER_LUX else TEXT_MUTED
+        val bulbColor = if (s.bulbOn) GOLD_BULB else TEXT_WHITE
 
         val earStatusRow = LayoutElementBuilders.Row.Builder()
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(textEl(tvLabel, 10.5f, tvColor, bold = true))
-            .addContent(textEl("  ·  ", 10.0f, "#475569", bold = false))
-            .addContent(textEl(bulbLabel, 10.5f, bulbColor, bold = s.bulbOn))
+            .addContent(textEl(tvLabel, 10.4f, tvColor, bold = true))
+            .addContent(textEl(" · ", 10.0f, "#94A3B8", bold = true))
+            .addContent(textEl(bulbLabel, 10.4f, bulbColor, bold = true))
             .build()
 
-        // Secondary telemetry line: Active banner or Last session + CCX Camera Lux
+        // Session + Lux line (soft sky blue matching mockup)
         val luxText = if (s.luxOnline) {
             String.format(Locale.US, "%.1f lux", s.luxValue)
         } else {
@@ -170,10 +171,10 @@ class ChanTileService : TileService() {
         val infoLineColor = when {
             !s.ok -> RED_OFFLINE
             s.tvActive -> ORANGE_ACTIVE
-            else -> "#94A3B8"
+            else -> SKY_SUB
         }
 
-        // Sync footer (shows crisp green confirmation right after tapping Chan's face)
+        // Sync footer
         val timeText = if (s.syncedAtMs > 0L) {
             DateFormat.format("HH:mm:ss", s.syncedAtMs).toString()
         } else if (s.serverTimestamp.length >= 19) {
@@ -190,20 +191,20 @@ class ChanTileService : TileService() {
         val footerColor = when {
             s.syncFailed -> RED_OFFLINE
             justTapped -> GREEN_SYNCED
-            else -> TEXT_MUTED
+            else -> ICE_FOOTER
         }
 
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(topHeader)
-            .addContent(vSpacer(3f))
+            .addContent(vSpacer(4f))
             .addContent(chanFace)
             .addContent(vSpacer(4f))
             .addContent(earStatusRow)
             .addContent(vSpacer(3f))
             .addContent(textEl(infoLineText, 9.2f, infoLineColor, bold = s.tvActive))
-            .addContent(vSpacer(4f))
-            .addContent(textEl(footerText, 8.6f, footerColor, bold = justTapped))
+            .addContent(vSpacer(3f))
+            .addContent(textEl(footerText, 8.8f, footerColor, bold = justTapped))
 
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.expand())
