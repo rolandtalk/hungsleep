@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 class SleepTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "3"
+        private const val RESOURCES_VERSION = "4"
         private const val ID_BG_OCTOPUS = "bg_octopus"
 
         fun fmtDur(mins: Double): String {
