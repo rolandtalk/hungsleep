@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
 class ChanTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "3"
+        private const val RESOURCES_VERSION = "4"
         private const val ID_FACE_TV0_BULB0 = "chan_face_tv0_bulb0"
         private const val ID_FACE_TV1_BULB0 = "chan_face_tv1_bulb0"
         private const val ID_FACE_TV0_BULB1 = "chan_face_tv0_bulb1"
@@ -134,7 +134,7 @@ class ChanTileService : TileService() {
                 LayoutElementBuilders.Image.Builder()
                     .setResourceId(faceResId)
                     .setWidth(DimensionBuilders.dp(210f))
-                    .setHeight(DimensionBuilders.dp(101f))
+                    .setHeight(DimensionBuilders.dp(103f))
                     .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT)
                     .build()
             )

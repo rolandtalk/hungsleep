@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="400dp"
-    android:height="192dp"
+    android:height="196dp"
     android:viewportWidth="400"
-    android:viewportHeight="192">
+    android:viewportHeight="196">
     <!-- Right Elephant Ear (Bulb) outer glow -->
     <path
         android:fillColor="#FBBF24"
         android:fillAlpha="0.26"
-        android:pathData="M266,40 C298,4 358,2 386,36 C404,60 402,116 380,150 C358,184 304,188 266,150 Z" />
+        android:pathData="M258,36 C294,2 358,2 386,38 C404,62 402,118 378,150 C352,182 292,176 246,126 Z" />
     <!-- Left Wide-Open Elephant Ear (TV Status) -->
     <path
         android:fillColor="#10161E"
         android:strokeColor="#2E3B4D"
         android:strokeWidth="3.8"
-        android:pathData="M132,46 C104,14 48,12 22,42 C4,64 6,112 26,144 C46,174 96,178 132,144 Z" />
+        android:pathData="M140,44 C108,12 48,12 22,44 C4,66 6,114 28,144 C50,174 106,170 152,124 Z" />
     <!-- Left Inner Ear Cushion -->
     <path
         android:fillColor="#161F2A"
         android:fillAlpha="0.55"
-        android:pathData="M124,60 C100,32 58,32 38,54 C24,70 25,108 40,132 C56,156 96,158 124,132 Z" />
+        android:pathData="M132,58 C104,32 58,32 38,56 C24,72 26,108 42,130 C60,152 102,150 140,114 Z" />
     <!-- Large Retro TV Icon inside Left Elephant Ear -->
     <path
         android:strokeColor="#64748B"
@@ -31,7 +31,6 @@
         android:strokeColor="#64748B"
         android:strokeWidth="3.8"
         android:pathData="M48,79 L88,79 Q92,79 92,83 L92,111 Q92,115 88,115 L48,115 Q44,115 44,111 L44,83 Q44,79 48,79 Z" />
-    <!-- TV feet -->
     <path
         android:strokeColor="#64748B"
         android:strokeWidth="3.2"
@@ -43,12 +42,12 @@
         android:fillColor="#FBBF24"
         android:strokeColor="#FEF08A"
         android:strokeWidth="3.8"
-        android:pathData="M268,46 C296,14 352,12 378,42 C396,64 394,112 374,144 C354,174 304,178 268,144 Z" />
+        android:pathData="M260,44 C292,12 352,12 378,44 C396,66 394,114 372,144 C350,174 294,170 248,124 Z" />
     <!-- Right Inner Ear Cushion -->
     <path
         android:fillColor="#FCD34D"
         android:fillAlpha="0.55"
-        android:pathData="M276,60 C300,32 342,32 362,54 C376,70 375,108 360,132 C344,156 304,158 276,132 Z" />
+        android:pathData="M268,58 C296,32 342,32 362,56 C376,72 374,108 358,130 C340,152 298,150 260,114 Z" />
     <!-- Radiant Bulb Rays -->
     <path
         android:strokeColor="#FEF9C3"
@@ -68,21 +67,29 @@
         android:strokeLineCap="round"
         android:pathData="M323,111 L341,111 M325,119 L339,119" />
 
-    <!-- Compact M5Stack Stack-chan Head Frame -->
+    <!-- Reversed-Triangle Elephant Head (▽ wide curved forehead tapering cleanly to elephant trunk tip) -->
     <path
-        android:fillColor="#0C0A02"
+        android:fillColor="#0E0B02"
         android:strokeColor="#EAB308"
         android:strokeWidth="4"
-        android:pathData="M150,34 L250,34 Q270,34 270,54 L270,138 Q270,158 250,158 L150,158 Q130,158 130,138 L130,54 Q130,34 150,34 Z" />
+        android:strokeLineJoin="round"
+        android:pathData="M138,40 Q200,18 262,40 Q278,48 268,76 L218,168 Q200,188 182,168 L132,76 Q122,48 138,40 Z" />
 
-    <!-- Compact classic Stack-chan eyes + horizontal pill mouth -->
+    <!-- Classic Stack-chan eyes high in the reversed-triangle head + trunk creases -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M168,69 A11,11 0 1,1 167.99,69 Z" />
+        android:pathData="M167,65 A10.5,10.5 0 1,1 166.99,65 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M232,69 A11,11 0 1,1 231.99,69 Z" />
+        android:pathData="M233,65 A10.5,10.5 0 1,1 232.99,65 Z" />
+    <!-- Stack-chan pill mouth -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M180,117 L220,117 Q225,117 225,122 Q225,127 220,127 L180,127 Q175,127 175,122 Q175,117 180,117 Z" />
+        android:pathData="M183,108 L217,108 Q222,108 222,113 Q222,118 217,118 L183,118 Q178,118 178,113 Q178,108 183,108 Z" />
+    <!-- Subtle elephant trunk creases along the tapered triangle tip -->
+    <path
+        android:strokeColor="#FDE047"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:pathData="M190,138 L210,138 M193,150 L207,150" />
 </vector>
