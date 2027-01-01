@@ -99,12 +99,17 @@ def score_epoch(
         else:
             hr_score = 0.0
         combined = 0.55 * motion_score + 0.45 * hr_score
-        # Require BOTH low motion AND actual HR dip below quiet-awake threshold
-        is_sleep_like = (motion_score >= 0.70) and (hr_score >= 0.55) and (combined >= 0.70)
+        # Require low motion, NO large wrist rotation (looking at watch / typing), AND HR dip
+        is_sleep_like = (
+            (motion_score >= 0.72)
+            and (angle_delta <= 12.0)
+            and (hr_score >= 0.55)
+            and (combined >= 0.72)
+        )
     else:
         # Fallback if HR sensor missed an epoch: rely strictly on deep actigraphic stillness
         combined = motion_score
-        is_sleep_like = motion_score >= 0.85
+        is_sleep_like = (motion_score >= 0.85) and (angle_delta <= 8.0)
 
     return {
         "sleep_score": round(combined, 3),
@@ -209,6 +214,10 @@ def detect_sleep_bouts(
         enmos = [float(x.get("enmo_mg", 0.0)) for x in slice_epochs]
         sleep_ratio = sum(1 for x in slice_epochs if x["is_sleep_like"]) / max(1, len(slice_epochs))
         mean_score = sum(float(x["sleep_score"]) for x in slice_epochs) / max(1, len(slice_epochs))
+
+        # Reject fragmented desk-sitting / restless periods masquerading as naps
+        if sleep_ratio < 0.72:
+            continue
 
         bout_hr_med = float(median(hrs)) if hrs else None
         for idx in range(run_start, run_end + 1):

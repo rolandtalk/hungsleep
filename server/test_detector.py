@@ -136,6 +136,30 @@ class TestSleepNapDetector(unittest.TestCase):
         self.assertEqual(merged[0]["status"], "confirmed")
         self.assertEqual(merged[0]["ts_start_ms"], 2500)
 
+    def test_rejects_desk_sitting_with_frequent_wrist_rotations(self):
+        start_ms = 1_800_000_000_000
+        epochs = []
+        # 25 min sitting at desk (low ENMO 0.5-4mg, HR 75-78, frequent wrist angle turns 15-60 deg)
+        # + 20 min active walking (HR 84-90)
+        for i in range(90):
+            ts_s = start_ms + i * 30_000
+            ts_e = ts_s + 30_000
+            if i < 50:
+                enmo = 0.5 if i % 2 == 0 else 3.5
+                std = 4.0 if i % 2 == 0 else 22.0
+                dang = 28.0 if i % 2 == 0 else 42.0
+                hr = 76.0
+            else:
+                enmo, std, dang, hr = 45.0, 50.0, 25.0, 86.0
+            epochs.append({
+                "ts_start_ms": ts_s, "ts_end_ms": ts_e,
+                "enmo_mg": enmo, "acc_std_mg": std,
+                "angle_z_deg": 10.0, "angle_z_change_deg": dang,
+                "hr_mean": hr, "on_body": True,
+            })
+        res = detect_sleep_bouts(epochs, DetectorConfig(min_nap_minutes=10.0))
+        self.assertEqual(len(res["bouts"]), 0, f"Desk sitting with wrist turns must not be a nap: {res['bouts']}")
+
 
 if __name__ == "__main__":
     unittest.main()
