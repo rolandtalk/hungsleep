@@ -15,7 +15,10 @@ data class TodayGainSummary(
     val todayGain: Long,
     val asOf: String,
     val priorDate: String,
-    val fetchedAtMs: Long = 0L
+    val priceSource: String = "yahoo",
+    val syncedAt: String = "",
+    val fetchedAtMs: Long = 0L,
+    val syncFailed: Boolean = false
 )
 
 object TodayGainClient {
@@ -29,6 +32,8 @@ object TodayGainClient {
     private const val KEY_TODAY = "today_gain"
     private const val KEY_AS_OF = "as_of"
     private const val KEY_PRIOR_DATE = "prior_date"
+    private const val KEY_PRICE_SOURCE = "price_source"
+    private const val KEY_SYNCED_AT = "synced_at"
     private const val KEY_FETCHED_AT = "fetched_at_ms"
     private const val KEY_SHOW_FULL_LOWER = "show_full_lower"
 
@@ -55,7 +60,10 @@ object TodayGainClient {
             todayGain = p.getLong(KEY_TODAY, 0L),
             asOf = p.getString(KEY_AS_OF, "") ?: "",
             priorDate = p.getString(KEY_PRIOR_DATE, "") ?: "",
-            fetchedAtMs = p.getLong(KEY_FETCHED_AT, 0L)
+            priceSource = p.getString(KEY_PRICE_SOURCE, "yahoo") ?: "yahoo",
+            syncedAt = p.getString(KEY_SYNCED_AT, "") ?: "",
+            fetchedAtMs = p.getLong(KEY_FETCHED_AT, 0L),
+            syncFailed = false
         )
     }
 
@@ -70,13 +78,26 @@ object TodayGainClient {
             putLong(KEY_TODAY, s.todayGain)
             putString(KEY_AS_OF, s.asOf)
             putString(KEY_PRIOR_DATE, s.priorDate)
+            putString(KEY_PRICE_SOURCE, s.priceSource)
+            putString(KEY_SYNCED_AT, s.syncedAt)
             putLong(KEY_FETCHED_AT, s.fetchedAtMs)
             apply()
         }
     }
 
-    fun fetchAndCache(ctx: Context, connectTimeoutMs: Int = 3500, readTimeoutMs: Int = 4500): TodayGainSummary {
-        val conn = (URL(SUMMARY_URL).openConnection() as HttpURLConnection).apply {
+    /**
+     * Fetches live portfolio summary directly from ropihung (completely independent of
+     * phone/computer browsers). When forceRefresh=true, bypasses server cache to pull
+     * real-time Yahoo Finance / TWSE MIS quotes on demand.
+     */
+    fun fetchAndCache(
+        ctx: Context,
+        forceRefresh: Boolean = false,
+        connectTimeoutMs: Int = 4000,
+        readTimeoutMs: Int = if (forceRefresh) 9000 else 5000
+    ): TodayGainSummary {
+        val url = if (forceRefresh) "$SUMMARY_URL?refresh=1" else SUMMARY_URL
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
@@ -87,6 +108,10 @@ object TodayGainClient {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val json = JSONObject(body)
                 if (json.optBoolean("ok", false)) {
+                    val nowMs = System.currentTimeMillis()
+                    val syncedAt = json.optString("synced_at", "").ifEmpty {
+                        android.text.format.DateFormat.format("HH:mm:ss", nowMs).toString()
+                    }
                     val summary = TodayGainSummary(
                         ok = true,
                         holdingsCount = json.optInt("holdings_count", 0),
@@ -97,18 +122,21 @@ object TodayGainClient {
                         todayGain = json.optLong("today_gain", 0L),
                         asOf = json.optString("as_of", ""),
                         priorDate = if (json.isNull("prior_date")) "" else json.optString("prior_date", ""),
-                        fetchedAtMs = System.currentTimeMillis()
+                        priceSource = json.optString("price_source", "yahoo"),
+                        syncedAt = syncedAt,
+                        fetchedAtMs = nowMs,
+                        syncFailed = false
                     )
                     save(ctx, summary)
                     summary
                 } else {
-                    getCached(ctx)
+                    getCached(ctx).copy(syncFailed = true)
                 }
             } else {
-                getCached(ctx)
+                getCached(ctx).copy(syncFailed = true)
             }
         } catch (_: Exception) {
-            getCached(ctx)
+            getCached(ctx).copy(syncFailed = true)
         } finally {
             conn.disconnect()
         }

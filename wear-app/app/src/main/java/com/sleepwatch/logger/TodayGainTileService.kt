@@ -1,6 +1,7 @@
 package com.sleepwatch.logger
 
 import android.graphics.Color
+import android.text.format.DateFormat
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders
 import androidx.wear.protolayout.DimensionBuilders
@@ -22,10 +23,10 @@ import kotlin.math.abs
 class TodayGainTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "2"
+        private const val RESOURCES_VERSION = "3"
         private const val CLICK_SHOW_FULL_LOWER = "tg_show_full_lower"
         private const val CLICK_SHOW_TODAY_TOP = "tg_show_today_top"
-        private const val CLICK_REFRESH = "tg_refresh"
+        private const val CLICK_FORCE_SYNC = "tg_force_sync"
         private const val CACHE_FRESH_MS = 60_000L
 
         private val fetchExecutor = Executors.newSingleThreadExecutor()
@@ -42,11 +43,13 @@ class TodayGainTileService : TileService() {
         private const val BADGE_BG = "#0D2016"
         private const val BADGE_BORDER = "#69B550"
         private const val PILL_BG = "#122B1E"
+        private const val SYNC_PILL_BG = "#163826"
         private const val TEXT_WHITE = "#F3FAF6"
         private const val TEXT_RECESSED = "#A6BEB2"
         private const val TEXT_MUTED = "#8AA69A"
         private const val TEXT_SUB = "#769386"
         private const val LIME_POS = "#A6F06C"
+        private const val GREEN_SYNCED = "#4ADE80"
         private const val CORAL_NEG = "#FF6B7A"
     }
 
@@ -66,6 +69,7 @@ class TodayGainTileService : TileService() {
             else -> false
         }
 
+        val forceSync = clickedId == CLICK_FORCE_SYNC
         val showFullLower = TodayGainClient.isShowFullLower(appCtx)
         val cached = TodayGainClient.getCached(appCtx)
         val cacheFresh = cached.ok && (System.currentTimeMillis() - cached.fetchedAtMs) < CACHE_FRESH_MS
@@ -73,22 +77,28 @@ class TodayGainTileService : TileService() {
         // Instant UI response when toggling between the two layers with fresh cached data
         if (isLayerToggle && cached.ok) {
             if (!cacheFresh) {
-                fetchExecutor.execute { TodayGainClient.fetchAndCache(appCtx) }
+                fetchExecutor.execute { TodayGainClient.fetchAndCache(appCtx, forceRefresh = false) }
             }
-            return Futures.immediateFuture(buildTile(cached, showFullLower))
+            return Futures.immediateFuture(buildTile(cached, showFullLower, justSynced = false))
         }
 
         val future = SettableFuture.create<TileBuilders.Tile>()
         fetchExecutor.execute {
             try {
-                val summary = if (clickedId == CLICK_REFRESH || !cacheFresh) {
-                    TodayGainClient.fetchAndCache(appCtx)
+                val summary = if (forceSync || !cacheFresh) {
+                    TodayGainClient.fetchAndCache(appCtx, forceRefresh = forceSync)
                 } else {
                     cached
                 }
-                future.set(buildTile(summary, showFullLower))
+                future.set(buildTile(summary, showFullLower, justSynced = forceSync && !summary.syncFailed))
             } catch (_: Exception) {
-                future.set(buildTile(TodayGainClient.getCached(appCtx), showFullLower))
+                future.set(
+                    buildTile(
+                        TodayGainClient.getCached(appCtx).copy(syncFailed = true),
+                        showFullLower,
+                        justSynced = false
+                    )
+                )
             }
         }
         return future
@@ -104,11 +114,11 @@ class TodayGainTileService : TileService() {
         )
     }
 
-    private fun buildTile(s: TodayGainSummary, showFullLower: Boolean): TileBuilders.Tile {
+    private fun buildTile(s: TodayGainSummary, showFullLower: Boolean, justSynced: Boolean): TileBuilders.Tile {
         val root = if (showFullLower) {
-            buildFullLowerExposedRoot(s)
+            buildFullLowerExposedRoot(s, justSynced)
         } else {
-            buildLayeredTodayOnTopRoot(s)
+            buildLayeredTodayOnTopRoot(s, justSynced)
         }
 
         val timeline = TimelineBuilders.Timeline.Builder()
@@ -131,14 +141,14 @@ class TodayGainTileService : TileService() {
     }
 
     /**
-     * Default state: Two overlapping layers.
+     * Default state: Two overlapping layers + independent real-time YFinance Sync button.
      * - Lower layer: full 2x2 portfolio card, with the top row (台股市值 & 台股成本) exposed & tappable.
-     * - Upper layer: enlarged (~1.9x / >50% larger) 今日盈虧 hero card floating over the lower half.
-     * Tapping the exposed part of the lower layer brings the whole lower layer to the front.
+     * - Upper layer: enlarged 今日盈虧 hero card floating over the lower half.
+     * - Bottom pill button: triggers live server-side YFinance/TWSE price sync (?refresh=1).
      */
-    private fun buildLayeredTodayOnTopRoot(s: TodayGainSummary): LayoutElementBuilders.Box {
+    private fun buildLayeredTodayOnTopRoot(s: TodayGainSummary, justSynced: Boolean): LayoutElementBuilders.Box {
         val nf = NumberFormat.getNumberInstance(Locale.US)
-        val header = buildHeaderRow(clickable(CLICK_REFRESH))
+        val header = buildHeaderRow(clickable(CLICK_FORCE_SYNC))
         val lowerGrid = buildGridCard(
             s = s,
             nf = nf,
@@ -152,9 +162,9 @@ class TodayGainTileService : TileService() {
             .setWidth(DimensionBuilders.expand())
             .setHeight(DimensionBuilders.expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .addContent(vSpacer(18f))
+            .addContent(vSpacer(16f))
             .addContent(header)
-            .addContent(vSpacer(6f))
+            .addContent(vSpacer(5f))
             .addContent(lowerGrid)
             .build()
 
@@ -165,9 +175,8 @@ class TodayGainTileService : TileService() {
         val heroBorderColor = if (isPos) HERO_BORDER_POS else HERO_BORDER_NEG
         val priorShort = formatShortDate(s.priorDate)
         val todayNoteStr = if (priorShort.isNotEmpty()) "相對 $priorShort 收盤" else "相對昨日收盤"
-        val timeTag = if (s.ok && s.asOf.isNotEmpty()) "${formatShortAsOf(s.asOf)} ↻" else "更新 ↻"
+        val timeTag = if (s.ok && s.asOf.isNotEmpty()) formatShortAsOf(s.asOf) else "--"
 
-        // 50%+ larger than the 2x2 cell (previous: label 8.2sp, value 11.4sp, sub 7.6sp)
         val heroValueSp = when {
             todayStr.length >= 13 -> 17.0f
             todayStr.length >= 12 -> 18.5f
@@ -177,34 +186,34 @@ class TodayGainTileService : TileService() {
 
         val heroTopRow = LayoutElementBuilders.Row.Builder()
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(textEl("今日盈虧", 12.5f, "#CFE6D9", bold = true))
-            .addContent(hSpacer(8f))
-            .addContent(textEl(timeTag, 9.0f, "#7FA592", bold = false))
+            .addContent(textEl("今日盈虧", 12.2f, "#CFE6D9", bold = true))
+            .addContent(hSpacer(7f))
+            .addContent(textEl(timeTag, 8.8f, "#7FA592", bold = false))
             .build()
 
         val heroInner = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(heroTopRow)
-            .addContent(vSpacer(3f))
+            .addContent(vSpacer(2.5f))
             .addContent(textEl(todayStr, heroValueSp, todayColor, bold = true))
-            .addContent(vSpacer(3f))
-            .addContent(textEl(todayNoteStr, 10.5f, "#9BB8A8", bold = false))
+            .addContent(vSpacer(2.5f))
+            .addContent(textEl(todayNoteStr, 10.2f, "#9BB8A8", bold = false))
             .build()
 
         val heroCard = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.dp(174f))
-            .setHeight(DimensionBuilders.dp(88f))
+            .setHeight(DimensionBuilders.dp(82f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setModifiers(
                 ModifiersBuilders.Modifiers.Builder()
-                    .setClickable(clickable(CLICK_REFRESH))
+                    .setClickable(clickable(CLICK_FORCE_SYNC))
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
                             .setColor(ColorBuilders.argb(Color.parseColor(HERO_BG)))
                             .setCorner(
                                 ModifiersBuilders.Corner.Builder()
-                                    .setRadius(DimensionBuilders.dp(16f))
+                                    .setRadius(DimensionBuilders.dp(15f))
                                     .build()
                             )
                             .build()
@@ -219,8 +228,8 @@ class TodayGainTileService : TileService() {
                         ModifiersBuilders.Padding.Builder()
                             .setStart(DimensionBuilders.dp(8f))
                             .setEnd(DimensionBuilders.dp(8f))
-                            .setTop(DimensionBuilders.dp(6f))
-                            .setBottom(DimensionBuilders.dp(6f))
+                            .setTop(DimensionBuilders.dp(5f))
+                            .setBottom(DimensionBuilders.dp(5f))
                             .build()
                     )
                     .build()
@@ -228,7 +237,6 @@ class TodayGainTileService : TileService() {
             .addContent(heroInner)
             .build()
 
-        // Outer dark elevation ring gives crisp visual separation where Layer 2 overlaps Layer 1
         val heroElevatedWrap = LayoutElementBuilders.Box.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
@@ -239,7 +247,7 @@ class TodayGainTileService : TileService() {
                             .setColor(ColorBuilders.argb(Color.parseColor(HERO_SHADOW_RING)))
                             .setCorner(
                                 ModifiersBuilders.Corner.Builder()
-                                    .setRadius(DimensionBuilders.dp(19f))
+                                    .setRadius(DimensionBuilders.dp(18f))
                                     .build()
                             )
                             .build()
@@ -254,32 +262,17 @@ class TodayGainTileService : TileService() {
             .addContent(heroCard)
             .build()
 
-        val expandHint = LayoutElementBuilders.Box.Builder()
-            .setModifiers(
-                ModifiersBuilders.Modifiers.Builder()
-                    .setClickable(clickable(CLICK_SHOW_FULL_LOWER))
-                    .setPadding(
-                        ModifiersBuilders.Padding.Builder()
-                            .setStart(DimensionBuilders.dp(10f))
-                            .setEnd(DimensionBuilders.dp(10f))
-                            .setTop(DimensionBuilders.dp(3f))
-                            .setBottom(DimensionBuilders.dp(3f))
-                            .build()
-                    )
-                    .build()
-            )
-            .addContent(textEl("點上方展開總覽", 8.5f, TEXT_SUB, bold = false))
-            .build()
+        val syncPill = buildSyncButtonPill(s, justSynced, compact = false)
 
-        // Note: top Spacer is non-clickable so touches on the exposed upper part of Layer 1 pass straight through!
+        // Non-clickable top spacer allows taps on the exposed upper part of Layer 1 to pass through
         val upperLayer = LayoutElementBuilders.Column.Builder()
             .setWidth(DimensionBuilders.expand())
             .setHeight(DimensionBuilders.expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .addContent(vSpacer(96f))
+            .addContent(vSpacer(92f))
             .addContent(heroElevatedWrap)
-            .addContent(vSpacer(4f))
-            .addContent(expandHint)
+            .addContent(vSpacer(6f))
+            .addContent(syncPill)
             .build()
 
         return LayoutElementBuilders.Box.Builder()
@@ -302,17 +295,17 @@ class TodayGainTileService : TileService() {
     }
 
     /**
-     * Expanded state: The entire lower 2x2 portfolio layer is fully exposed.
-     * Tapping the 本日盈虧 cell or the bottom pill brings the enlarged 今日盈虧 layer back on top.
+     * Expanded state: The entire lower 2x2 portfolio layer is fully exposed,
+     * with side-by-side pills to return to enlarged 今日盈虧 or sync live YFinance prices.
      */
-    private fun buildFullLowerExposedRoot(s: TodayGainSummary): LayoutElementBuilders.Box {
+    private fun buildFullLowerExposedRoot(s: TodayGainSummary, justSynced: Boolean): LayoutElementBuilders.Box {
         val nf = NumberFormat.getNumberInstance(Locale.US)
-        val header = buildHeaderRow(clickable(CLICK_REFRESH))
+        val header = buildHeaderRow(clickable(CLICK_FORCE_SYNC))
         val fullGrid = buildGridCard(
             s = s,
             nf = nf,
             recessed = false,
-            cardClickable = clickable(CLICK_REFRESH),
+            cardClickable = clickable(CLICK_FORCE_SYNC),
             todayCellClickable = clickable(CLICK_SHOW_TODAY_TOP)
         )
 
@@ -335,29 +328,38 @@ class TodayGainTileService : TileService() {
                     .setBorder(
                         ModifiersBuilders.Border.Builder()
                             .setWidth(DimensionBuilders.dp(1f))
-                            .setColor(ColorBuilders.argb(Color.parseColor(BADGE_BORDER)))
+                            .setColor(ColorBuilders.argb(Color.parseColor(BORDER_LINE)))
                             .build()
                     )
                     .setPadding(
                         ModifiersBuilders.Padding.Builder()
-                            .setStart(DimensionBuilders.dp(12f))
-                            .setEnd(DimensionBuilders.dp(12f))
+                            .setStart(DimensionBuilders.dp(9f))
+                            .setEnd(DimensionBuilders.dp(9f))
                             .setTop(DimensionBuilders.dp(4f))
                             .setBottom(DimensionBuilders.dp(4f))
                             .build()
                     )
                     .build()
             )
-            .addContent(textEl("▲ 放大今日盈虧", 9.0f, LIME_POS, bold = true))
+            .addContent(textEl("▲ 今日盈虧", 8.8f, TEXT_WHITE, bold = true))
+            .build()
+
+        val syncPill = buildSyncButtonPill(s, justSynced, compact = true)
+
+        val bottomRow = LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(backToTodayPill)
+            .addContent(hSpacer(6f))
+            .addContent(syncPill)
             .build()
 
         val mainCol = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(header)
-            .addContent(vSpacer(7f))
+            .addContent(vSpacer(6f))
             .addContent(fullGrid)
             .addContent(vSpacer(7f))
-            .addContent(backToTodayPill)
+            .addContent(bottomRow)
             .build()
 
         return LayoutElementBuilders.Box.Builder()
@@ -375,6 +377,69 @@ class TodayGainTileService : TileService() {
                     .build()
             )
             .addContent(mainCol)
+            .build()
+    }
+
+    private fun buildSyncButtonPill(
+        s: TodayGainSummary,
+        justSynced: Boolean,
+        compact: Boolean
+    ): LayoutElementBuilders.Box {
+        val syncTime = s.syncedAt.ifEmpty {
+            if (s.fetchedAtMs > 0L) DateFormat.format("HH:mm:ss", s.fetchedAtMs).toString() else ""
+        }
+        val srcTag = if (s.priceSource.equals("twse_mis", ignoreCase = true)) "TWSE" else "YF"
+
+        val label = when {
+            s.syncFailed -> "↻ 重試同步"
+            justSynced && syncTime.isNotEmpty() -> if (compact) "✓ $syncTime" else "✓ $srcTag $syncTime"
+            compact -> "↻ 即時價"
+            else -> "↻ 同步即時價 (YF)"
+        }
+        val textColor = when {
+            s.syncFailed -> CORAL_NEG
+            justSynced -> GREEN_SYNCED
+            else -> LIME_POS
+        }
+        val borderColor = when {
+            s.syncFailed -> HERO_BORDER_NEG
+            justSynced -> GREEN_SYNCED
+            else -> BADGE_BORDER
+        }
+
+        return LayoutElementBuilders.Box.Builder()
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .setModifiers(
+                ModifiersBuilders.Modifiers.Builder()
+                    .setClickable(clickable(CLICK_FORCE_SYNC))
+                    .setBackground(
+                        ModifiersBuilders.Background.Builder()
+                            .setColor(ColorBuilders.argb(Color.parseColor(SYNC_PILL_BG)))
+                            .setCorner(
+                                ModifiersBuilders.Corner.Builder()
+                                    .setRadius(DimensionBuilders.dp(12f))
+                                    .build()
+                            )
+                            .build()
+                    )
+                    .setBorder(
+                        ModifiersBuilders.Border.Builder()
+                            .setWidth(DimensionBuilders.dp(1.1f))
+                            .setColor(ColorBuilders.argb(Color.parseColor(borderColor)))
+                            .build()
+                    )
+                    .setPadding(
+                        ModifiersBuilders.Padding.Builder()
+                            .setStart(DimensionBuilders.dp(if (compact) 9f else 12f))
+                            .setEnd(DimensionBuilders.dp(if (compact) 9f else 12f))
+                            .setTop(DimensionBuilders.dp(4f))
+                            .setBottom(DimensionBuilders.dp(4f))
+                            .build()
+                    )
+                    .build()
+            )
+            .addContent(textEl(label, 8.8f, textColor, bold = true))
             .build()
     }
 
