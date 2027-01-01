@@ -419,9 +419,9 @@ function renderClockDial(d) {
     ctx.fillText(text, cx + Math.cos(a) * labelR, cy + Math.sin(a) * labelR);
   }
 
-  // 4 AutoSleep Diamond Inner Ring Gauges
-  const gaugeDist = W * 0.145;
-  const gaugeR = W * 0.095;
+  // 4 AutoSleep Diamond Inner Ring Gauges (+15% expanded)
+  const gaugeDist = W * 0.182;
+  const gaugeR = W * 0.10925;
   const st = d.stages || { deep_min: 0, core_min: 0, light_min: 0 };
 
   let gauges;
@@ -507,7 +507,7 @@ function renderClockDial(d) {
 function drawInnerGauge(ctx, x, y, r, valueText, labelText, pct, color, badge) {
   // Light center circle (signature AutoSleep high-contrast pill!)
   ctx.beginPath();
-  ctx.arc(x, y, r - 11, 0, Math.PI * 2);
+  ctx.arc(x, y, r - 13, 0, Math.PI * 2);
   ctx.fillStyle = "#e8eef5";
   ctx.fill();
 
@@ -515,7 +515,7 @@ function drawInnerGauge(ctx, x, y, r, valueText, labelText, pct, color, badge) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.strokeStyle = "#1d2735";
-  ctx.lineWidth = 17;
+  ctx.lineWidth = 20;
   ctx.stroke();
 
   // Colored progress arc
@@ -523,7 +523,7 @@ function drawInnerGauge(ctx, x, y, r, valueText, labelText, pct, color, badge) {
     ctx.beginPath();
     ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 17;
+    ctx.lineWidth = 20;
     ctx.lineCap = "round";
     ctx.stroke();
     ctx.lineCap = "butt";
@@ -533,15 +533,15 @@ function drawInnerGauge(ctx, x, y, r, valueText, labelText, pct, color, badge) {
   ctx.fillStyle = "#0a0f16";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "800 22px -apple-system, sans-serif";
-  ctx.fillText(valueText, x, y - 7);
-  ctx.font = "650 13px -apple-system, sans-serif";
+  ctx.font = "800 25px -apple-system, sans-serif";
+  ctx.fillText(valueText, x, y - 8);
+  ctx.font = "650 15px -apple-system, sans-serif";
   ctx.fillStyle = "#334155";
-  ctx.fillText(labelText, x, y + 16);
+  ctx.fillText(labelText, x, y + 18);
 
   // Small icon badge on ring top
   ctx.fillStyle = "#05090e";
-  ctx.font = "700 12px -apple-system, sans-serif";
+  ctx.font = "700 14px -apple-system, sans-serif";
   ctx.fillText(badge, x, y - r);
 }
 
