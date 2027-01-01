@@ -14,7 +14,8 @@ data class TodayGainSummary(
     val returnPct: Double,
     val todayGain: Long,
     val asOf: String,
-    val priorDate: String
+    val priorDate: String,
+    val fetchedAtMs: Long = 0L
 )
 
 object TodayGainClient {
@@ -28,8 +29,19 @@ object TodayGainClient {
     private const val KEY_TODAY = "today_gain"
     private const val KEY_AS_OF = "as_of"
     private const val KEY_PRIOR_DATE = "prior_date"
+    private const val KEY_FETCHED_AT = "fetched_at_ms"
+    private const val KEY_SHOW_FULL_LOWER = "show_full_lower"
 
     const val SUMMARY_URL = "https://todaygain.usdollar.win/api/summary"
+
+    fun isShowFullLower(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_FULL_LOWER, false)
+
+    fun setShowFullLower(ctx: Context, fullLower: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_SHOW_FULL_LOWER, fullLower).apply()
+    }
 
     fun getCached(ctx: Context): TodayGainSummary {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -42,7 +54,8 @@ object TodayGainClient {
             returnPct = p.getFloat(KEY_RETURN_PCT, 0f).toDouble(),
             todayGain = p.getLong(KEY_TODAY, 0L),
             asOf = p.getString(KEY_AS_OF, "") ?: "",
-            priorDate = p.getString(KEY_PRIOR_DATE, "") ?: ""
+            priorDate = p.getString(KEY_PRIOR_DATE, "") ?: "",
+            fetchedAtMs = p.getLong(KEY_FETCHED_AT, 0L)
         )
     }
 
@@ -57,6 +70,7 @@ object TodayGainClient {
             putLong(KEY_TODAY, s.todayGain)
             putString(KEY_AS_OF, s.asOf)
             putString(KEY_PRIOR_DATE, s.priorDate)
+            putLong(KEY_FETCHED_AT, s.fetchedAtMs)
             apply()
         }
     }
@@ -82,7 +96,8 @@ object TodayGainClient {
                         returnPct = json.optDouble("return_pct", 0.0),
                         todayGain = json.optLong("today_gain", 0L),
                         asOf = json.optString("as_of", ""),
-                        priorDate = if (json.isNull("prior_date")) "" else json.optString("prior_date", "")
+                        priorDate = if (json.isNull("prior_date")) "" else json.optString("prior_date", ""),
+                        fetchedAtMs = System.currentTimeMillis()
                     )
                     save(ctx, summary)
                     summary
