@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="#03060A"
     android:fillViewport="true">
 
     <LinearLayout
@@ -10,46 +10,71 @@
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingStart="24dp"
-        android:paddingTop="28dp"
-        android:paddingEnd="24dp"
-        android:paddingBottom="40dp">
+        android:paddingStart="18dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="44dp">
 
+        <!-- Header & Status -->
         <TextView
             android:id="@+id/tvTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Sleep Logger"
-            android:textColor="#9AA8FF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:text="SLEEP LOGGER"
+            android:textColor="#2DD4BF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.1" />
 
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="STOPPED"
-            android:textColor="#FF7A7A"
+            android:layout_marginTop="2dp"
+            android:text="○ STOPPED"
+            android:textColor="#FF5E6C"
             android:textSize="12sp"
             android:textStyle="bold" />
 
+        <!-- Live Telemetry Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="#151926"
+            android:layout_marginTop="8dp"
+            android:background="#0D141D"
             android:orientation="vertical"
             android:padding="10dp">
 
-            <TextView
-                android:id="@+id/tvLiveMetrics"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="HR: -- bpm  |  Wear: --"
-                android:textColor="#E9EEFF"
-                android:textSize="12sp" />
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvLiveHr"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="-- bpm"
+                    android:textColor="#3898FF"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvWearBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="#152230"
+                    android:paddingStart="6dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="2dp"
+                    android:text="ON WRIST"
+                    android:textColor="#2CD456"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvMotionMetrics"
@@ -58,71 +83,150 @@
                 android:layout_marginTop="4dp"
                 android:gravity="center"
                 android:text="ENMO: -- mg  |  Angle: --°"
-                android:textColor="#9BA7C4"
+                android:textColor="#8EA0B8"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <!-- Primary Controls -->
+        <Button
+            android:id="@+id/btnToggleLogging"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#2CD456"
+            android:text="Start 24/7 Logging"
+            android:textAllCaps="false"
+            android:textColor="#041008"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnSyncNow"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1D2C3D"
+                android:text="Sync Now"
+                android:textAllCaps="false"
+                android:textColor="#E6EFFA"
                 android:textSize="11sp" />
+
+            <Switch
+                android:id="@+id/switchRawMode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="25Hz"
+                android:textColor="#B8C7DB"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+
+        <!-- Collected Data Summary Card -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="COLLECTED DATA (24H)"
+            android:textColor="#6F8299"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.08" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="#0D141D"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <TextView
+                android:id="@+id/tvCollectedCount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="0 epochs (0m)  ·  0 worn"
+                android:textColor="#F3F7FC"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvCollectedHr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:gravity="center"
+                android:text="HR: --  |  Span: --"
+                android:textColor="#88C8FF"
+                android:textSize="10.5sp" />
 
             <TextView
                 android:id="@+id/tvQueueMetrics"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="3dp"
                 android:gravity="center"
-                android:text="Pending: 0 epochs  |  Raw: 0 files"
-                android:textColor="#88C8B8"
-                android:textSize="11sp" />
+                android:text="Synced: 0  |  Pending: 0  |  Raw: 0"
+                android:textColor="#7DE2D1"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/tvSyncStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:gravity="center"
+                android:text="Last sync: never"
+                android:textColor="#7B8DA3"
+                android:textSize="9.5sp" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnToggleLogging"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="10dp"
-            android:backgroundTint="#4B6BFF"
-            android:text="Start 24/7 Logging"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
-
-        <Switch
-            android:id="@+id/switchRawMode"
+        <!-- Recent Epochs Log (Newest First) -->
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:text="Raw 25 Hz mode"
-            android:textColor="#DCE4FF"
-            android:textSize="12sp" />
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="RECENT READINGS (✓ synced  • queued)"
+            android:textColor="#6F8299"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnSyncNow"
+        <LinearLayout
+            android:id="@+id/recentEpochsContainer"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#1E7B6A"
-            android:text="Sync Now"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="#090F17"
+            android:orientation="vertical"
+            android:padding="8dp">
+
+            <TextView
+                android:id="@+id/tvRecentPlaceholder"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="No epochs collected yet"
+                android:textColor="#6F8299"
+                android:textSize="10.5sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvServerInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:gravity="center"
-            android:text="Server: https://hungsleep.usdollar.win"
-            android:textColor="#7D88A3"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/tvSyncStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center"
-            android:text="Last sync: never"
-            android:textColor="#7D88A3"
-            android:textSize="10sp" />
+            android:text="https://hungsleep.usdollar.win"
+            android:textColor="#5E6E82"
+            android:textSize="9.5sp" />
     </LinearLayout>
 </ScrollView>

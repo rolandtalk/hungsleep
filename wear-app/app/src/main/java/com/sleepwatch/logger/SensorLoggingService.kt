@@ -1,5 +1,6 @@
 package com.sleepwatch.logger
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,6 +17,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import java.io.BufferedWriter
 import java.io.File
@@ -44,16 +47,20 @@ class SensorLoggingService : Service(), SensorEventListener {
         const val ACTION_START = "com.sleepwatch.logger.ACTION_START"
         const val ACTION_STOP = "com.sleepwatch.logger.ACTION_STOP"
         const val ACTION_SYNC = "com.sleepwatch.logger.ACTION_SYNC"
+        const val ACTION_ALARM_SYNC = "com.sleepwatch.logger.ACTION_ALARM_SYNC"
         const val ACTION_SET_RAW = "com.sleepwatch.logger.ACTION_SET_RAW"
         const val EXTRA_RAW_ENABLED = "raw_enabled"
 
         private const val CHANNEL_ID = "sleep_logger_channel"
         private const val NOTIF_ID = 1001
+        private const val ALARM_REQ_CODE = 2001
         private const val SYNC_INTERVAL_MS = 5L * 60L * 1000L // 5 minutes
         private const val RAW_ROTATE_MS = 5L * 60L * 1000L // rotate gzip chunk every 5 min
     }
 
     private lateinit var sensorManager: SensorManager
+    private lateinit var alarmManager: AlarmManager
+    private lateinit var powerManager: PowerManager
     private lateinit var store: LocalStore
     private lateinit var syncClient: SyncClient
     private val aggregator = EpochAggregator(30_000L)
@@ -66,18 +73,11 @@ class SensorLoggingService : Service(), SensorEventListener {
     private var rawWriter: BufferedWriter? = null
     private var rawChunkStartMs: Long = 0L
 
-    private val periodicSyncRunnable = object : Runnable {
-        override fun run() {
-            if (!LiveState.isRunning) return
-            rotateRawFileIfNeeded(force = true)
-            triggerSyncAsync()
-            sensorHandler?.postDelayed(this, SYNC_INTERVAL_MS)
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         store = LocalStore(this)
         syncClient = SyncClient(this, store)
         createNotificationChannel()
@@ -91,10 +91,12 @@ class SensorLoggingService : Service(), SensorEventListener {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_SYNC -> {
+            ACTION_SYNC, ACTION_ALARM_SYNC -> {
                 rotateRawFileIfNeeded(force = true)
                 triggerSyncAsync()
-                if (!LiveState.isRunning) {
+                if (LiveState.isRunning) {
+                    scheduleNextSyncAlarm()
+                } else {
                     stopSelf()
                 }
                 return START_STICKY
@@ -148,7 +150,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         sensorThread = HandlerThread("SleepSensorThread").apply { start() }
         sensorHandler = Handler(sensorThread!!.looper)
         reconfigureSensors()
-        sensorHandler?.postDelayed(periodicSyncRunnable, SYNC_INTERVAL_MS)
+        scheduleNextSyncAlarm()
     }
 
     private fun reconfigureSensors() {
@@ -186,6 +188,7 @@ class SensorLoggingService : Service(), SensorEventListener {
 
     private fun stopLogging() {
         LiveState.isRunning = false
+        cancelSyncAlarm()
         sensorHandler?.removeCallbacksAndMessages(null)
         sensorManager.unregisterListener(this)
         aggregator.forceFlush(System.currentTimeMillis())?.let { store.insertEpoch(it) }
@@ -297,10 +300,41 @@ class SensorLoggingService : Service(), SensorEventListener {
         }
     }
 
+    private fun syncAlarmPendingIntent(): PendingIntent {
+        val intent = Intent(this, SensorLoggingService::class.java).apply {
+            action = ACTION_ALARM_SYNC
+        }
+        return PendingIntent.getService(
+            this,
+            ALARM_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun scheduleNextSyncAlarm() {
+        val triggerAt = SystemClock.elapsedRealtime() + SYNC_INTERVAL_MS
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            triggerAt,
+            syncAlarmPendingIntent()
+        )
+    }
+
+    private fun cancelSyncAlarm() {
+        alarmManager.cancel(syncAlarmPendingIntent())
+    }
+
     private fun triggerSyncAsync() {
         val activeFile = synchronized(this) { rawFile }
         syncExecutor.execute {
-            syncClient.syncAll(activeFile)
+            val wl = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SleepLogger:Sync")
+            try {
+                wl.acquire(25_000L)
+                syncClient.syncAll(activeFile)
+            } finally {
+                if (wl.isHeld) wl.release()
+            }
         }
     }
 

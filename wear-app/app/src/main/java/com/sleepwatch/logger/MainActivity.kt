@@ -3,12 +3,17 @@ package com.sleepwatch.logger
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.format.DateFormat
+import android.view.Gravity
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,11 +25,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var store: LocalStore
     private lateinit var tvStatus: TextView
-    private lateinit var tvLiveMetrics: TextView
+    private lateinit var tvLiveHr: TextView
+    private lateinit var tvWearBadge: TextView
     private lateinit var tvMotionMetrics: TextView
+    private lateinit var tvCollectedCount: TextView
+    private lateinit var tvCollectedHr: TextView
     private lateinit var tvQueueMetrics: TextView
     private lateinit var tvServerInfo: TextView
     private lateinit var tvSyncStatus: TextView
+    private lateinit var recentEpochsContainer: LinearLayout
     private lateinit var btnToggleLogging: Button
     private lateinit var btnSyncNow: Button
     private lateinit var switchRawMode: Switch
@@ -33,7 +42,7 @@ class MainActivity : AppCompatActivity() {
     private val uiRefresh = object : Runnable {
         override fun run() {
             refreshUi()
-            uiHandler.postDelayed(this, 1000L)
+            uiHandler.postDelayed(this, 1500L)
         }
     }
 
@@ -46,7 +55,6 @@ class MainActivity : AppCompatActivity() {
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        // On Android 16+ (API 36+), request background health permission separately after foreground grant
         val bgPerm = if (Build.VERSION.SDK_INT >= 36) {
             "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
         } else {
@@ -65,11 +73,15 @@ class MainActivity : AppCompatActivity() {
         store = LocalStore(this)
 
         tvStatus = findViewById(R.id.tvStatus)
-        tvLiveMetrics = findViewById(R.id.tvLiveMetrics)
+        tvLiveHr = findViewById(R.id.tvLiveHr)
+        tvWearBadge = findViewById(R.id.tvWearBadge)
         tvMotionMetrics = findViewById(R.id.tvMotionMetrics)
+        tvCollectedCount = findViewById(R.id.tvCollectedCount)
+        tvCollectedHr = findViewById(R.id.tvCollectedHr)
         tvQueueMetrics = findViewById(R.id.tvQueueMetrics)
         tvServerInfo = findViewById(R.id.tvServerInfo)
         tvSyncStatus = findViewById(R.id.tvSyncStatus)
+        recentEpochsContainer = findViewById(R.id.recentEpochsContainer)
         btnToggleLogging = findViewById(R.id.btnToggleLogging)
         btnSyncNow = findViewById(R.id.btnSyncNow)
         switchRawMode = findViewById(R.id.switchRawMode)
@@ -160,26 +172,99 @@ class MainActivity : AppCompatActivity() {
     private fun refreshUi() {
         val running = LiveState.isRunning
         tvStatus.text = if (running) {
-            if (LiveState.isRawMode) "LOGGING (30s + RAW 25Hz)" else "LOGGING (30s EPOCHS)"
+            if (LiveState.isRawMode) "● LOGGING (30s + 25Hz)" else "● LOGGING (30s)"
         } else {
-            "STOPPED"
+            "○ STOPPED"
         }
-        tvStatus.setTextColor(if (running) Color.parseColor("#54E6A8") else Color.parseColor("#FF7A7A"))
+        tvStatus.setTextColor(if (running) Color.parseColor("#2CD456") else Color.parseColor("#FF5E6C"))
+
         btnToggleLogging.text = if (running) "Stop Logging" else "Start 24/7 Logging"
+        btnToggleLogging.backgroundTintList = ColorStateList.valueOf(
+            if (running) Color.parseColor("#FF5E6C") else Color.parseColor("#2CD456")
+        )
+        btnToggleLogging.setTextColor(if (running) Color.WHITE else Color.parseColor("#041008"))
 
         val hrStr = LiveState.lastHrBpm?.let { String.format(Locale.US, "%.0f bpm", it) } ?: "-- bpm"
-        val wearStr = if (LiveState.lastOnBody) "ON WRIST" else "OFF WRIST"
-        tvLiveMetrics.text = "HR: $hrStr  |  $wearStr"
+        tvLiveHr.text = hrStr
+
+        if (LiveState.lastOnBody) {
+            tvWearBadge.text = "ON WRIST"
+            tvWearBadge.setTextColor(Color.parseColor("#2CD456"))
+        } else {
+            tvWearBadge.text = "OFF WRIST"
+            tvWearBadge.setTextColor(Color.parseColor("#FF5E6C"))
+        }
 
         val enmoStr = LiveState.lastEnmoMg?.let { String.format(Locale.US, "%.1f mg", it) } ?: "-- mg"
         val angStr = LiveState.lastAngleZDeg?.let { String.format(Locale.US, "%.0f°", it) } ?: "--°"
         tvMotionMetrics.text = "ENMO: $enmoStr  |  Angle: $angStr"
 
-        val pending = store.countPendingEpochs()
-        val rawFiles = store.getRawDir().listFiles()?.size ?: 0
-        tvQueueMetrics.text = "Pending: $pending ep  |  Raw: $rawFiles files"
+        // 24-hour collected data summary from local watch SQLite
+        val summary = store.getCollectedSummary24h()
+        val totalMin = summary.totalEpochs * 0.5
+        val wornMin = summary.onBodyEpochs * 0.5
+        tvCollectedCount.text = String.format(
+            Locale.US,
+            "%d ep (%.1fm)  ·  %.1fm worn",
+            summary.totalEpochs, totalMin, wornMin
+        )
 
-        tvServerInfo.text = "Server: ${AppPrefs.getServerUrl(this)}"
+        val hrRange = if (summary.hrMin != null && summary.hrMax != null && summary.hrAvg != null) {
+            String.format(Locale.US, "HR %.0f–%.0f (avg %.0f)", summary.hrMin, summary.hrMax, summary.hrAvg)
+        } else {
+            "HR --"
+        }
+        val spanStr = if (summary.firstTsMs != null && summary.lastTsMs != null) {
+            "${DateFormat.format("HH:mm", summary.firstTsMs)}–${DateFormat.format("HH:mm", summary.lastTsMs)}"
+        } else {
+            "--"
+        }
+        tvCollectedHr.text = "$hrRange  |  $spanStr"
+
+        val rawFiles = store.getRawDir().listFiles()?.size ?: 0
+        tvQueueMetrics.text = "Synced: ${summary.syncedEpochs}  |  Pending: ${summary.pendingEpochs}  |  Raw: $rawFiles"
         tvSyncStatus.text = "Last sync: ${AppPrefs.getLastSyncMessage(this)}"
+        tvServerInfo.text = AppPrefs.getServerUrl(this)
+
+        renderRecentEpochs(store.getRecentEpochs(12))
+    }
+
+    private fun renderRecentEpochs(items: List<StoredEpoch>) {
+        recentEpochsContainer.removeAllViews()
+        if (items.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "No epochs collected yet"
+                setTextColor(Color.parseColor("#6F8299"))
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+            }
+            recentEpochsContainer.addView(empty)
+            return
+        }
+
+        for (item in items) {
+            val r = item.record
+            val timeStr = DateFormat.format("HH:mm:ss", r.tsStartMs).toString().substring(0, 5)
+            val hrStr = r.hrMean?.let { String.format(Locale.US, "%3.0fbpm", it) } ?: "  --  "
+            val enmoStr = String.format(Locale.US, "%5.1fmg", r.enmoMg)
+            val wearStr = if (r.onBody) "ON " else "OFF"
+            val syncMark = if (item.synced) "✓" else "•"
+
+            val row = TextView(this).apply {
+                text = "$timeStr  $hrStr $enmoStr $wearStr $syncMark"
+                typeface = Typeface.MONOSPACE
+                textSize = 9.5f
+                gravity = Gravity.CENTER
+                setPadding(0, 2, 0, 2)
+                setTextColor(
+                    when {
+                        !r.onBody -> Color.parseColor("#FF7A86")
+                        item.synced -> Color.parseColor("#CFE3FA")
+                        else -> Color.parseColor("#F0B429")
+                    }
+                )
+            }
+            recentEpochsContainer.addView(row)
+        }
     }
 }

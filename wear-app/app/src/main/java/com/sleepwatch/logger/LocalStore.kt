@@ -8,7 +8,20 @@ import java.io.File
 
 data class StoredEpoch(
     val id: Long,
-    val record: EpochRecord
+    val record: EpochRecord,
+    val synced: Boolean = false
+)
+
+data class CollectedSummary(
+    val totalEpochs: Int,
+    val syncedEpochs: Int,
+    val pendingEpochs: Int,
+    val onBodyEpochs: Int,
+    val hrMin: Double?,
+    val hrAvg: Double?,
+    val hrMax: Double?,
+    val firstTsMs: Long?,
+    val lastTsMs: Long?
 )
 
 class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db", null, 1) {
@@ -110,6 +123,73 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
         readableDatabase.rawQuery("SELECT COUNT(*) FROM epochs WHERE synced = 0", null).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }
+    }
+
+    fun getCollectedSummary24h(): CollectedSummary {
+        val sinceMs = System.currentTimeMillis() - 24L * 3600L * 1000L
+        readableDatabase.rawQuery(
+            """
+            SELECT
+                COUNT(*),
+                SUM(CASE WHEN synced = 1 THEN 1 ELSE 0 END),
+                SUM(CASE WHEN synced = 0 THEN 1 ELSE 0 END),
+                SUM(CASE WHEN on_body = 1 THEN 1 ELSE 0 END),
+                MIN(hr_mean),
+                AVG(hr_mean),
+                MAX(hr_mean),
+                MIN(ts_start_ms),
+                MAX(ts_end_ms)
+            FROM epochs
+            WHERE ts_start_ms >= ?
+            """.trimIndent(),
+            arrayOf(sinceMs.toString())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                return CollectedSummary(
+                    totalEpochs = c.getInt(0),
+                    syncedEpochs = if (c.isNull(1)) 0 else c.getInt(1),
+                    pendingEpochs = if (c.isNull(2)) 0 else c.getInt(2),
+                    onBodyEpochs = if (c.isNull(3)) 0 else c.getInt(3),
+                    hrMin = if (c.isNull(4)) null else c.getDouble(4),
+                    hrAvg = if (c.isNull(5)) null else c.getDouble(5),
+                    hrMax = if (c.isNull(6)) null else c.getDouble(6),
+                    firstTsMs = if (c.isNull(7)) null else c.getLong(7),
+                    lastTsMs = if (c.isNull(8)) null else c.getLong(8)
+                )
+            }
+        }
+        return CollectedSummary(0, 0, 0, 0, null, null, null, null, null)
+    }
+
+    fun getRecentEpochs(limit: Int = 15): List<StoredEpoch> {
+        val out = mutableListOf<StoredEpoch>()
+        readableDatabase.rawQuery(
+            """
+            SELECT id, ts_start_ms, ts_end_ms, enmo_mg, acc_std_mg, angle_z_deg,
+                   angle_z_change_deg, hr_mean, hr_min, hr_max, hr_samples, on_body, acc_samples, synced
+            FROM epochs ORDER BY ts_start_ms DESC LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val rec = EpochRecord(
+                    tsStartMs = c.getLong(1),
+                    tsEndMs = c.getLong(2),
+                    enmoMg = c.getDouble(3),
+                    accStdMg = c.getDouble(4),
+                    angleZDeg = c.getDouble(5),
+                    angleZChangeDeg = c.getDouble(6),
+                    hrMean = if (c.isNull(7)) null else c.getDouble(7),
+                    hrMin = if (c.isNull(8)) null else c.getDouble(8),
+                    hrMax = if (c.isNull(9)) null else c.getDouble(9),
+                    hrSamples = c.getInt(10),
+                    onBody = c.getInt(11) == 1,
+                    accSamples = c.getInt(12)
+                )
+                out.add(StoredEpoch(c.getLong(0), rec, c.getInt(13) == 1))
+            }
+        }
+        return out
     }
 
     fun getRawDir(): File = rawDir
