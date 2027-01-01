@@ -4,28 +4,28 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Left TV ear (orange) -->
+    <!-- Left wide elephant ear (TV orange) -->
     <path
         android:fillColor="#F97316"
-        android:pathData="M5,17 L10,17 L10,31 L5,31 Q2,31 2,28 L2,20 Q2,17 5,17 Z" />
-    <!-- Right Bulb ear (amber gold) -->
+        android:pathData="M16,13 C12,7 5,7 2,13 C0,18 0,28 3,34 C6,40 12,40 16,34 Z" />
+    <!-- Right wide elephant ear (Bulb gold) -->
     <path
         android:fillColor="#FBBF24"
-        android:pathData="M38,17 L43,17 Q46,17 46,20 L46,28 Q46,31 43,31 L38,31 Z" />
-    <!-- Stack-chan head -->
+        android:pathData="M32,13 C36,7 43,7 46,13 C48,18 48,28 45,34 C42,40 36,40 32,34 Z" />
+    <!-- Compact Stack-chan head -->
     <path
         android:fillColor="#000000"
         android:strokeColor="#CBD5E1"
-        android:strokeWidth="2.0"
-        android:pathData="M14,9 L34,9 Q38,9 38,13 L38,35 Q38,39 34,39 L14,39 Q10,39 10,35 L10,13 Q10,9 14,9 Z" />
+        android:strokeWidth="1.8"
+        android:pathData="M18,12 L30,12 Q33,12 33,15 L33,33 Q33,36 30,36 L18,36 Q15,36 15,33 L15,15 Q15,12 18,12 Z" />
     <!-- Eyes & mouth -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M18.5,19 A2.6,2.6 0 1,1 18.49,19 Z" />
+        android:pathData="M20.5,20 A2.2,2.2 0 1,1 20.49,20 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M29.5,19 A2.6,2.6 0 1,1 29.49,19 Z" />
+        android:pathData="M27.5,20 A2.2,2.2 0 1,1 27.49,20 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M19.5,29 L28.5,29 Q29.8,29 29.8,30.3 Q29.8,31.6 28.5,31.6 L19.5,31.6 Q18.2,31.6 18.2,30.3 Q18.2,29 19.5,29 Z" />
+        android:pathData="M21,29 L27,29 Q28,29 28,30 Q28,31 27,31 L21,31 Q20,31 20,30 Q20,29 21,29 Z" />
 </vector>

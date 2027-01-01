@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
 class ChanTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "2"
+        private const val RESOURCES_VERSION = "3"
         private const val ID_FACE_TV0_BULB0 = "chan_face_tv0_bulb0"
         private const val ID_FACE_TV1_BULB0 = "chan_face_tv1_bulb0"
         private const val ID_FACE_TV0_BULB1 = "chan_face_tv0_bulb1"
@@ -133,8 +133,8 @@ class ChanTileService : TileService() {
             .addContent(
                 LayoutElementBuilders.Image.Builder()
                     .setResourceId(faceResId)
-                    .setWidth(DimensionBuilders.dp(182f))
-                    .setHeight(DimensionBuilders.dp(85f))
+                    .setWidth(DimensionBuilders.dp(210f))
+                    .setHeight(DimensionBuilders.dp(101f))
                     .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT)
                     .build()
             )
@@ -196,14 +196,14 @@ class ChanTileService : TileService() {
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(topHeader)
-            .addContent(vSpacer(4f))
+            .addContent(vSpacer(3f))
             .addContent(chanFace)
-            .addContent(vSpacer(6f))
-            .addContent(earStatusRow)
             .addContent(vSpacer(4f))
-            .addContent(textEl(infoLineText, 9.5f, infoLineColor, bold = s.tvActive))
-            .addContent(vSpacer(6f))
-            .addContent(textEl(footerText, 8.8f, footerColor, bold = justTapped))
+            .addContent(earStatusRow)
+            .addContent(vSpacer(3f))
+            .addContent(textEl(infoLineText, 9.2f, infoLineColor, bold = s.tvActive))
+            .addContent(vSpacer(4f))
+            .addContent(textEl(footerText, 8.6f, footerColor, bold = justTapped))
 
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.expand())

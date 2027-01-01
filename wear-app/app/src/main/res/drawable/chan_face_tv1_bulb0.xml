@@ -1,80 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="360dp"
-    android:height="168dp"
-    android:viewportWidth="360"
-    android:viewportHeight="168">
-    <!-- Left Ear (TV) active outer halo -->
+    android:width="400dp"
+    android:height="192dp"
+    android:viewportWidth="400"
+    android:viewportHeight="192">
+    <!-- Left Elephant Ear (TV) outer glow -->
     <path
         android:fillColor="#F97316"
-        android:fillAlpha="0.28"
-        android:pathData="M24,38 L48,38 L48,130 L24,130 Q2,130 2,108 L2,60 Q2,38 24,38 Z" />
-    <!-- Left Ear (TV Status) -->
+        android:fillAlpha="0.26"
+        android:pathData="M134,40 C102,4 42,2 14,36 C-4,60 -2,116 20,150 C42,184 96,188 134,150 Z" />
+    <!-- Left Wide-Open Elephant Ear (TV Status) -->
     <path
         android:fillColor="#F97316"
         android:strokeColor="#FDBA74"
-        android:strokeWidth="3.2"
-        android:pathData="M24,44 L48,44 L48,124 L24,124 Q8,124 8,108 L8,60 Q8,44 24,44 Z" />
-    <!-- Mini Retro TV Icon inside Left Ear -->
+        android:strokeWidth="3.8"
+        android:pathData="M132,46 C104,14 48,12 22,42 C4,64 6,112 26,144 C46,174 96,178 132,144 Z" />
+    <!-- Left Inner Ear Cushion -->
+    <path
+        android:fillColor="#FB923C"
+        android:fillAlpha="0.55"
+        android:pathData="M124,60 C100,32 58,32 38,54 C24,70 25,108 40,132 C56,156 96,158 124,132 Z" />
+    <!-- Large Retro TV Icon inside Left Elephant Ear -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.4"
+        android:strokeWidth="3.6"
         android:strokeLineCap="round"
-        android:pathData="M20,69 L27,76 M34,69 L27,76" />
+        android:pathData="M56,66 L68,78 M80,66 L68,78" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.6"
-        android:pathData="M17,76 L37,76 Q39,76 39,78 L39,93 Q39,95 37,95 L17,95 Q15,95 15,93 L15,78 Q15,76 17,76 Z" />
-
-    <!-- Right Ear (Bulb Status) -->
+        android:strokeWidth="3.8"
+        android:pathData="M48,79 L88,79 Q92,79 92,83 L92,111 Q92,115 88,115 L48,115 Q44,115 44,111 L44,83 Q44,79 48,79 Z" />
+    <!-- TV feet -->
     <path
-        android:fillColor="#10151C"
-        android:strokeColor="#2B3645"
+        android:strokeColor="#FFFFFF"
         android:strokeWidth="3.2"
-        android:pathData="M312,44 L336,44 Q352,44 352,60 L352,108 Q352,124 336,124 L312,124 Z" />
-    <!-- Mini Lightbulb Icon inside Right Ear -->
+        android:strokeLineCap="round"
+        android:pathData="M54,116 L51,122 M82,116 L85,122" />
+
+    <!-- Right Wide-Open Elephant Ear (Bulb Status) -->
+    <path
+        android:fillColor="#10161E"
+        android:strokeColor="#2E3B4D"
+        android:strokeWidth="3.8"
+        android:pathData="M268,46 C296,14 352,12 378,42 C396,64 394,112 374,144 C354,174 304,178 268,144 Z" />
+    <!-- Right Inner Ear Cushion -->
+    <path
+        android:fillColor="#161F2A"
+        android:fillAlpha="0.55"
+        android:pathData="M276,60 C300,32 342,32 362,54 C376,70 375,108 360,132 C344,156 304,158 276,132 Z" />
+    <!-- Large Lightbulb Icon inside Right Elephant Ear -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#56677C"
-        android:strokeWidth="2.6"
+        android:strokeColor="#64748B"
+        android:strokeWidth="3.8"
         android:strokeLineCap="round"
-        android:pathData="M334,70 A8.5,8.5 0 1,0 334,87 A8.5,8.5 0 1,0 334,70 Z" />
+        android:pathData="M332,70 A17,17 0 1,0 332,104 A17,17 0 1,0 332,70 Z" />
     <path
-        android:strokeColor="#56677C"
-        android:strokeWidth="2.6"
+        android:strokeColor="#64748B"
+        android:strokeWidth="3.8"
         android:strokeLineCap="round"
-        android:pathData="M329.5,91 L338.5,91 M330.5,95.5 L337.5,95.5" />
+        android:pathData="M323,111 L341,111 M325,119 L339,119" />
 
-    <!-- M5Stack Stack-chan Head Frame -->
+    <!-- Compact M5Stack Stack-chan Head Frame -->
     <path
         android:fillColor="#0F0702"
         android:strokeColor="#F97316"
         android:strokeWidth="4.5"
-        android:pathData="M68,10 L292,10 Q312,10 312,30 L312,138 Q312,158 292,158 L68,158 Q48,158 48,138 L48,30 Q48,10 68,10 Z" />
+        android:pathData="M150,34 L250,34 Q270,34 270,54 L270,138 Q270,158 250,158 L150,158 Q130,158 130,138 L130,54 Q130,34 150,34 Z" />
 
-    <!-- Active TV happy smiling Stack-chan (^ ^) + rosy cheeks + smile -->
+    <!-- Happy smiling compact Stack-chan (^ ^) + blush + smile -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="9.5"
+        android:strokeWidth="7.5"
         android:strokeLineCap="round"
-        android:pathData="M96,74 Q118,48 140,74" />
+        android:pathData="M152,86 Q168,66 184,86" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="9.5"
+        android:strokeWidth="7.5"
         android:strokeLineCap="round"
-        android:pathData="M220,74 Q242,48 264,74" />
+        android:pathData="M216,86 Q232,66 248,86" />
     <path
         android:fillColor="#FF6B81"
         android:fillAlpha="0.65"
-        android:pathData="M86,94 A13,6.5 0 1,1 85.99,94 Z" />
+        android:pathData="M150,103 A9,4.8 0 1,1 149.99,103 Z" />
     <path
         android:fillColor="#FF6B81"
         android:fillAlpha="0.65"
-        android:pathData="M274,94 A13,6.5 0 1,1 273.99,94 Z" />
+        android:pathData="M250,103 A9,4.8 0 1,1 249.99,103 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M148,104 L212,104 Q212,134 180,134 Q148,134 148,104 Z" />
+        android:pathData="M177,112 L223,112 Q223,134 200,134 Q177,134 177,112 Z" />
 </vector>
