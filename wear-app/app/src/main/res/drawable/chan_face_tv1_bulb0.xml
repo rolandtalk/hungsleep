@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="168dp"
+    android:viewportWidth="360"
+    android:viewportHeight="168">
+    <!-- Left Ear (TV) active outer halo -->
+    <path
+        android:fillColor="#F97316"
+        android:fillAlpha="0.28"
+        android:pathData="M24,38 L48,38 L48,130 L24,130 Q2,130 2,108 L2,60 Q2,38 24,38 Z" />
+    <!-- Left Ear (TV Status) -->
+    <path
+        android:fillColor="#F97316"
+        android:strokeColor="#FDBA74"
+        android:strokeWidth="3.2"
+        android:pathData="M24,44 L48,44 L48,124 L24,124 Q8,124 8,108 L8,60 Q8,44 24,44 Z" />
+    <!-- Mini Retro TV Icon inside Left Ear -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M20,69 L27,76 M34,69 L27,76" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.6"
+        android:pathData="M17,76 L37,76 Q39,76 39,78 L39,93 Q39,95 37,95 L17,95 Q15,95 15,93 L15,78 Q15,76 17,76 Z" />
+
+    <!-- Right Ear (Bulb Status) -->
+    <path
+        android:fillColor="#10151C"
+        android:strokeColor="#2B3645"
+        android:strokeWidth="3.2"
+        android:pathData="M312,44 L336,44 Q352,44 352,60 L352,108 Q352,124 336,124 L312,124 Z" />
+    <!-- Mini Lightbulb Icon inside Right Ear -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#56677C"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M334,70 A8.5,8.5 0 1,0 334,87 A8.5,8.5 0 1,0 334,70 Z" />
+    <path
+        android:strokeColor="#56677C"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M329.5,91 L338.5,91 M330.5,95.5 L337.5,95.5" />
+
+    <!-- M5Stack Stack-chan Head Frame -->
+    <path
+        android:fillColor="#0F0702"
+        android:strokeColor="#F97316"
+        android:strokeWidth="4.5"
+        android:pathData="M68,10 L292,10 Q312,10 312,30 L312,138 Q312,158 292,158 L68,158 Q48,158 48,138 L48,30 Q48,10 68,10 Z" />
+
+    <!-- Active TV happy smiling Stack-chan (^ ^) + rosy cheeks + smile -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="9.5"
+        android:strokeLineCap="round"
+        android:pathData="M96,74 Q118,48 140,74" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="9.5"
+        android:strokeLineCap="round"
+        android:pathData="M220,74 Q242,48 264,74" />
+    <path
+        android:fillColor="#FF6B81"
+        android:fillAlpha="0.65"
+        android:pathData="M86,94 A13,6.5 0 1,1 85.99,94 Z" />
+    <path
+        android:fillColor="#FF6B81"
+        android:fillAlpha="0.65"
+        android:pathData="M274,94 A13,6.5 0 1,1 273.99,94 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M148,104 L212,104 Q212,134 180,134 Q148,134 148,104 Z" />
+</vector>

@@ -20,14 +20,18 @@ import java.util.concurrent.Executors
 
 /**
  * M5Stack Stack-chan inspired Wear OS Tile for Mom on TV (https://tv.usdollar.win).
- * Tapping Chan's face immediately triggers a live status sync from ropihung.
+ * - Left Ear represents TV Status (glows orange when TV Active / 老媽電視中).
+ * - Right Ear represents Bulb Status (glows warm gold when Bulb is ON).
+ * - Tapping Chan's face immediately triggers a live status sync from ropihung.
  */
 class ChanTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "1"
-        private const val ID_FACE_STANDBY = "chan_face_standby"
-        private const val ID_FACE_ACTIVE = "chan_face_active"
+        private const val RESOURCES_VERSION = "2"
+        private const val ID_FACE_TV0_BULB0 = "chan_face_tv0_bulb0"
+        private const val ID_FACE_TV1_BULB0 = "chan_face_tv1_bulb0"
+        private const val ID_FACE_TV0_BULB1 = "chan_face_tv0_bulb1"
+        private const val ID_FACE_TV1_BULB1 = "chan_face_tv1_bulb1"
         private const val ID_FACE_OFFLINE = "chan_face_offline"
         private const val CLICK_CHAN_SYNC = "chan_face_sync"
 
@@ -65,8 +69,10 @@ class ChanTileService : TileService() {
         return Futures.immediateFuture(
             ResourceBuilders.Resources.Builder()
                 .setVersion(RESOURCES_VERSION)
-                .addIdToImageMapping(ID_FACE_STANDBY, resImage(R.drawable.chan_face_standby))
-                .addIdToImageMapping(ID_FACE_ACTIVE, resImage(R.drawable.chan_face_active))
+                .addIdToImageMapping(ID_FACE_TV0_BULB0, resImage(R.drawable.chan_face_tv0_bulb0))
+                .addIdToImageMapping(ID_FACE_TV1_BULB0, resImage(R.drawable.chan_face_tv1_bulb0))
+                .addIdToImageMapping(ID_FACE_TV0_BULB1, resImage(R.drawable.chan_face_tv0_bulb1))
+                .addIdToImageMapping(ID_FACE_TV1_BULB1, resImage(R.drawable.chan_face_tv1_bulb1))
                 .addIdToImageMapping(ID_FACE_OFFLINE, resImage(R.drawable.chan_face_offline))
                 .build()
         )
@@ -89,11 +95,13 @@ class ChanTileService : TileService() {
 
         val faceResId = when {
             !s.ok -> ID_FACE_OFFLINE
-            s.tvActive -> ID_FACE_ACTIVE
-            else -> ID_FACE_STANDBY
+            s.tvActive && s.bulbOn -> ID_FACE_TV1_BULB1
+            s.tvActive && !s.bulbOn -> ID_FACE_TV1_BULB0
+            !s.tvActive && s.bulbOn -> ID_FACE_TV0_BULB1
+            else -> ID_FACE_TV0_BULB0
         }
 
-        // Top mini header: Mom on TV · ● ON / ○ OFF
+        // Top header: Mom on TV · ● ON / ○ STANDBY
         val dotText = when {
             !s.ok -> "○ OFFLINE"
             s.tvActive -> "● ON"
@@ -112,7 +120,8 @@ class ChanTileService : TileService() {
             .addContent(textEl(dotText, 10.0f, dotColor, bold = true))
             .build()
 
-        // Center Hero: Iconic M5Stack Stack-chan face (tap to trigger live status sync!)
+        // Center Hero: M5Stack Stack-chan face with Left Ear (TV) & Right Ear (Bulb)
+        // Tapping Chan's face triggers immediate live status sync!
         val chanFace = LayoutElementBuilders.Box.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
@@ -124,43 +133,47 @@ class ChanTileService : TileService() {
             .addContent(
                 LayoutElementBuilders.Image.Builder()
                     .setResourceId(faceResId)
-                    .setWidth(DimensionBuilders.dp(158f))
-                    .setHeight(DimensionBuilders.dp(79f))
+                    .setWidth(DimensionBuilders.dp(182f))
+                    .setHeight(DimensionBuilders.dp(85f))
                     .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT)
                     .build()
             )
             .build()
 
-        // Primary TV status line directly beneath Chan's face
-        val wattsStr = String.format(Locale.US, "%.1f W", s.tvWatts)
-        val primaryText = when {
-            !s.ok -> "無法連線 tv.usdollar.win"
-            s.tvActive -> "Hi! 老媽電視中 · $wattsStr"
-            else -> "TV OFF · $wattsStr"
-        }
-        val primaryColor = when {
-            !s.ok -> RED_OFFLINE
-            s.tvActive -> ORANGE_ACTIVE
-            else -> TEXT_WHITE
-        }
-
-        // Secondary telemetry line: Bulb + CCX Camera Lux
-        val bulbText = if (s.bulbOn) "Bulb ON" else "Bulb OFF"
+        // Ear legend strip aligned Left (TV) <-> Right (Bulb)
+        val wattsStr = String.format(Locale.US, "%.1fW", s.tvWatts)
+        val tvLabel = if (s.tvActive) "◀ TV ON $wattsStr" else "◀ TV OFF $wattsStr"
+        val tvColor = if (s.tvActive) ORANGE_ACTIVE else TEXT_LIGHT
+        val bulbLabel = if (s.bulbOn) "Bulb ON ▶" else "Bulb OFF ▶"
         val bulbColor = if (s.bulbOn) AMBER_LUX else TEXT_MUTED
+
+        val earStatusRow = LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(textEl(tvLabel, 10.5f, tvColor, bold = true))
+            .addContent(textEl("  ·  ", 10.0f, "#475569", bold = false))
+            .addContent(textEl(bulbLabel, 10.5f, bulbColor, bold = s.bulbOn))
+            .build()
+
+        // Secondary telemetry line: Active banner or Last session + CCX Camera Lux
         val luxText = if (s.luxOnline) {
             String.format(Locale.US, "%.1f lux", s.luxValue)
         } else {
             "lux --"
         }
 
-        val telemetryRow = LayoutElementBuilders.Row.Builder()
-            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(textEl(bulbText, 10.0f, bulbColor, bold = s.bulbOn))
-            .addContent(textEl("  ·  ", 10.0f, "#475569", bold = false))
-            .addContent(textEl(luxText, 10.0f, AMBER_LUX, bold = false))
-            .build()
+        val infoLineText = when {
+            !s.ok -> "無法連線 tv.usdollar.win"
+            s.tvActive -> "Hi! 老媽電視中 · $luxText"
+            s.lastSessionLabel.isNotEmpty() -> "${s.lastSessionLabel} · $luxText"
+            else -> luxText
+        }
+        val infoLineColor = when {
+            !s.ok -> RED_OFFLINE
+            s.tvActive -> ORANGE_ACTIVE
+            else -> "#94A3B8"
+        }
 
-        // Sync footer (shows crisp confirmation when Chan's face is tapped)
+        // Sync footer (shows crisp green confirmation right after tapping Chan's face)
         val timeText = if (s.syncedAtMs > 0L) {
             DateFormat.format("HH:mm:ss", s.syncedAtMs).toString()
         } else if (s.serverTimestamp.length >= 19) {
@@ -183,19 +196,13 @@ class ChanTileService : TileService() {
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(topHeader)
-            .addContent(vSpacer(5f))
+            .addContent(vSpacer(4f))
             .addContent(chanFace)
             .addContent(vSpacer(6f))
-            .addContent(textEl(primaryText, 12.5f, primaryColor, bold = true))
-            .addContent(vSpacer(3f))
-            .addContent(telemetryRow)
-
-        if (s.lastSessionLabel.isNotEmpty()) {
-            col.addContent(vSpacer(3f))
-                .addContent(textEl(s.lastSessionLabel, 9.2f, "#94A3B8", bold = false))
-        }
-
-        col.addContent(vSpacer(5f))
+            .addContent(earStatusRow)
+            .addContent(vSpacer(4f))
+            .addContent(textEl(infoLineText, 9.5f, infoLineColor, bold = s.tvActive))
+            .addContent(vSpacer(6f))
             .addContent(textEl(footerText, 8.8f, footerColor, bold = justTapped))
 
         val root = LayoutElementBuilders.Box.Builder()
@@ -213,7 +220,7 @@ class ChanTileService : TileService() {
                     )
                     .setPadding(
                         ModifiersBuilders.Padding.Builder()
-                            .setAll(DimensionBuilders.dp(8f))
+                            .setAll(DimensionBuilders.dp(6f))
                             .build()
                     )
                     .build()

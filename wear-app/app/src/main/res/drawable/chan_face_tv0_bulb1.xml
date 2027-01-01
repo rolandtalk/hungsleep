@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="168dp"
+    android:viewportWidth="360"
+    android:viewportHeight="168">
+    <!-- Right Ear (Bulb) active outer halo -->
+    <path
+        android:fillColor="#FBBF24"
+        android:fillAlpha="0.28"
+        android:pathData="M312,38 L336,38 Q358,38 358,60 L358,108 Q358,130 336,130 L312,130 Z" />
+    <!-- Left Ear (TV Status) -->
+    <path
+        android:fillColor="#10151C"
+        android:strokeColor="#2B3645"
+        android:strokeWidth="3.2"
+        android:pathData="M24,44 L48,44 L48,124 L24,124 Q8,124 8,108 L8,60 Q8,44 24,44 Z" />
+    <!-- Mini Retro TV Icon inside Left Ear -->
+    <path
+        android:strokeColor="#56677C"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M20,69 L27,76 M34,69 L27,76" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#56677C"
+        android:strokeWidth="2.6"
+        android:pathData="M17,76 L37,76 Q39,76 39,78 L39,93 Q39,95 37,95 L17,95 Q15,95 15,93 L15,78 Q15,76 17,76 Z" />
+
+    <!-- Right Ear (Bulb Status) -->
+    <path
+        android:fillColor="#FBBF24"
+        android:strokeColor="#FEF08A"
+        android:strokeWidth="3.2"
+        android:pathData="M312,44 L336,44 Q352,44 352,60 L352,108 Q352,124 336,124 L312,124 Z" />
+    <!-- Bulb glow rays -->
+    <path
+        android:strokeColor="#FEF08A"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M334,58 L334,62 M319,65 L322,68 M349,65 L346,68" />
+    <!-- Mini Lightbulb Icon inside Right Ear -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1C1400"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M334,70 A8.5,8.5 0 1,0 334,87 A8.5,8.5 0 1,0 334,70 Z" />
+    <path
+        android:strokeColor="#1C1400"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M329.5,91 L338.5,91 M330.5,95.5 L337.5,95.5" />
+
+    <!-- M5Stack Stack-chan Head Frame -->
+    <path
+        android:fillColor="#0C0A02"
+        android:strokeColor="#EAB308"
+        android:strokeWidth="4"
+        android:pathData="M68,10 L292,10 Q312,10 312,30 L312,138 Q312,158 292,158 L68,158 Q48,158 48,138 L48,30 Q48,10 68,10 Z" />
+
+    <!-- Classic Stack-chan round white dot eyes + horizontal pill mouth -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M118,54 A15,15 0 1,1 117.99,54 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M242,54 A15,15 0 1,1 241.99,54 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M152,110 L208,110 Q214,110 214,116 Q214,122 208,122 L152,122 Q146,122 146,116 Q146,110 152,110 Z" />
+</vector>
