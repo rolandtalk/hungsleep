@@ -219,6 +219,39 @@ def health() -> Dict[str, Any]:
     }
 
 
+@app.get("/api/watch-summary")
+def watch_summary(
+    date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+) -> Dict[str, Any]:
+    """Tiny ~200B payload for the Pixel Watch 3 'Hung' Tile & first-page summary."""
+    saved = db.get_settings()
+    nh = int(saved["night_hour"])
+    start_ms, end_ms = day_bounds_ms(date, nh)
+    epochs = db.get_epochs_range(start_ms, end_ms)
+    cfg = DetectorConfig(
+        min_nap_minutes=saved["min_nap_minutes"],
+        enmo_threshold_mg=saved["enmo_threshold_mg"],
+        hr_drop_bpm=saved["hr_drop_bpm"],
+    )
+    res = detect_sleep_bouts(epochs, cfg)
+    bouts = merge_bouts_with_overrides(res["bouts"], db.get_overrides_range(start_ms, end_ms), res["scored_epochs"])
+    active = [b for b in bouts if b["status"] != "rejected"]
+    main_m = round(sum(b["duration_min"] for b in active if b["kind"] == "main_sleep"), 1)
+    naps = [b for b in active if b["kind"] == "nap"]
+    nap_m = round(sum(b["duration_min"] for b in naps), 1)
+    hrs_min = [b["min_hr"] for b in active if b.get("min_hr") is not None]
+    return {
+        "ok": True,
+        "date": date,
+        "total_rest_min": round(main_m + nap_m, 1),
+        "main_sleep_min": main_m,
+        "nap_min": nap_m,
+        "nap_count": len(naps),
+        "min_sleep_hr": min(hrs_min) if hrs_min else None,
+        "awake_hr_baseline": res["awake_hr_baseline"],
+    }
+
+
 @app.post("/api/ingest/epochs")
 def ingest_epochs(payload: EpochBatchPayload) -> Dict[str, Any]:
     count = db.upsert_epochs(

@@ -18,6 +18,11 @@ object AppPrefs {
     private const val KEY_SERVER_URL = "server_url"
     private const val KEY_RAW_MODE = "raw_mode"
     private const val KEY_LAST_SYNC = "last_sync"
+    private const val KEY_TOTAL_REST_MIN = "cached_total_rest_min"
+    private const val KEY_MAIN_SLEEP_MIN = "cached_main_sleep_min"
+    private const val KEY_NAP_MIN = "cached_nap_min"
+    private const val KEY_NAP_COUNT = "cached_nap_count"
+    private const val KEY_MIN_SLEEP_HR = "cached_min_sleep_hr"
     const val DEFAULT_SERVER_URL = "https://hungsleep.usdollar.win"
 
     fun getServerUrl(ctx: Context): String =
@@ -46,7 +51,45 @@ object AppPrefs {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_LAST_SYNC, msg).apply()
     }
+
+    fun saveRestSummary(
+        ctx: Context,
+        totalRestMin: Double,
+        mainSleepMin: Double,
+        napMin: Double,
+        napCount: Int,
+        minSleepHr: Double?
+    ) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            putFloat(KEY_TOTAL_REST_MIN, totalRestMin.toFloat())
+            putFloat(KEY_MAIN_SLEEP_MIN, mainSleepMin.toFloat())
+            putFloat(KEY_NAP_MIN, napMin.toFloat())
+            putInt(KEY_NAP_COUNT, napCount)
+            if (minSleepHr != null) putFloat(KEY_MIN_SLEEP_HR, minSleepHr.toFloat()) else remove(KEY_MIN_SLEEP_HR)
+            apply()
+        }
+    }
+
+    fun getRestSummary(ctx: Context): CachedRestSummary {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val minHr = if (p.contains(KEY_MIN_SLEEP_HR)) p.getFloat(KEY_MIN_SLEEP_HR, 0f).toDouble() else null
+        return CachedRestSummary(
+            totalRestMin = p.getFloat(KEY_TOTAL_REST_MIN, 0f).toDouble(),
+            mainSleepMin = p.getFloat(KEY_MAIN_SLEEP_MIN, 0f).toDouble(),
+            napMin = p.getFloat(KEY_NAP_MIN, 0f).toDouble(),
+            napCount = p.getInt(KEY_NAP_COUNT, 0),
+            minSleepHr = minHr
+        )
+    }
 }
+
+data class CachedRestSummary(
+    val totalRestMin: Double,
+    val mainSleepMin: Double,
+    val napMin: Double,
+    val napCount: Int,
+    val minSleepHr: Double?
+)
 
 data class SyncResult(
     val ok: Boolean,
@@ -139,6 +182,9 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
                 deferredRaw = rawFiles.size
             }
 
+            // 3. Pull lightweight Sleep / Nap summary back from server for the 'Hung' Tile
+            fetchAndCacheRestSummary(baseUrl)
+
             val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
             val rawNote = if (deferredRaw > 0) "${deferredRaw}raw@base" else "+${totalRaw}raw"
             val msg = "OK $timeStr (+${totalEpochs}ep, $rawNote)"
@@ -148,6 +194,33 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
             val msg = "Err: ${e.javaClass.simpleName}: ${e.message ?: "offline"}"
             AppPrefs.setLastSyncMessage(context, msg)
             return SyncResult(false, totalEpochs, totalRaw, msg)
+        }
+    }
+
+    private fun fetchAndCacheRestSummary(baseUrl: String) {
+        val today = android.text.format.DateFormat.format("yyyy-MM-dd", System.currentTimeMillis()).toString()
+        val conn = (URL("$baseUrl/api/watch-summary?date=$today").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 6000
+            readTimeout = 8000
+        }
+        try {
+            if (conn.responseCode in 200..299) {
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val json = JSONObject(body)
+                val minHr = if (json.isNull("min_sleep_hr")) null else json.optDouble("min_sleep_hr")
+                AppPrefs.saveRestSummary(
+                    context,
+                    totalRestMin = json.optDouble("total_rest_min", 0.0),
+                    mainSleepMin = json.optDouble("main_sleep_min", 0.0),
+                    napMin = json.optDouble("nap_min", 0.0),
+                    napCount = json.optInt("nap_count", 0),
+                    minSleepHr = minHr
+                )
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn.disconnect()
         }
     }
 

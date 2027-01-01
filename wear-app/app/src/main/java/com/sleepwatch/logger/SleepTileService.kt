@@ -14,47 +14,48 @@ import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class SleepTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "1"
+        private const val RESOURCES_VERSION = "2"
+
+        fun fmtDur(mins: Double): String {
+            val m = mins.roundToInt()
+            val h = m / 60
+            val r = m % 60
+            return if (h > 0) String.format(Locale.US, "%dh %02dm", h, r) else "${r}m"
+        }
     }
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val store = LocalStore(this)
-        val summary = store.getCollectedSummary24h()
+        val local = store.getCollectedSummary24h()
+        val rest = AppPrefs.getRestSummary(this)
         val running = LiveState.isRunning
-        val rawFiles = store.getRawDir().listFiles()?.size ?: 0
-        val onBase = SyncClient.isOnCharger(this)
 
-        val statusText = if (running) {
-            if (LiveState.isRawMode) "● LOGGING (25Hz)" else "● LOGGING (30s)"
-        } else {
-            "○ STOPPED"
-        }
+        val statusText = if (running) "● LOGGING" else "○ STOPPED"
         val statusColor = if (running) Color.parseColor("#2CD456") else Color.parseColor("#FF5E6C")
 
-        val hrMain = when {
-            LiveState.lastHrBpm != null -> String.format(Locale.US, "%.0f bpm", LiveState.lastHrBpm)
-            summary.hrAvg != null -> String.format(Locale.US, "avg %.0f bpm", summary.hrAvg)
-            else -> "-- bpm"
+        val totalText = fmtDur(rest.totalRestMin)
+        val sleepText = "Sleep ${fmtDur(rest.mainSleepMin)}"
+        val napsText = if (rest.napCount > 0) {
+            "Naps ${fmtDur(rest.napMin)} (${rest.napCount})"
+        } else {
+            "Naps 0m"
         }
-        val wornMin = summary.onBodyEpochs * 0.5
-        val collectedLine = String.format(
-            Locale.US,
-            "%d ep · %.0fm worn",
-            summary.totalEpochs,
-            wornMin
-        )
-        val syncLine = String.format(
-            Locale.US,
-            "Sync %d | Q %d | Raw %d%s",
-            summary.syncedEpochs,
-            summary.pendingEpochs,
-            rawFiles,
-            if (onBase) "*" else ""
-        )
+
+        val liveOrAvgHr = when {
+            LiveState.lastHrBpm != null -> String.format(Locale.US, "%.0f", LiveState.lastHrBpm)
+            local.hrAvg != null -> String.format(Locale.US, "%.0f", local.hrAvg)
+            else -> "--"
+        }
+        val hrLine = if (rest.minSleepHr != null) {
+            String.format(Locale.US, "♥ %s bpm  ·  min %.0f", liveOrAvgHr, rest.minSleepHr)
+        } else {
+            "♥ $liveOrAvgHr bpm"
+        }
 
         val launchAppAction = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(
@@ -85,7 +86,7 @@ class SleepTileService : TileService() {
                     )
                     .setPadding(
                         ModifiersBuilders.Padding.Builder()
-                            .setAll(DimensionBuilders.dp(14f))
+                            .setAll(DimensionBuilders.dp(12f))
                             .build()
                     )
                     .build()
@@ -93,16 +94,22 @@ class SleepTileService : TileService() {
             .addContent(
                 LayoutElementBuilders.Column.Builder()
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-                    .addContent(textEl("HUNG", 12f, "#2DD4BF", bold = true))
-                    .addContent(spacer(4f))
-                    .addContent(textEl(statusText, 12f, statusColor, bold = true))
-                    .addContent(spacer(8f))
-                    .addContent(textEl(hrMain, 24f, "#3898FF", bold = true))
-                    .addContent(spacer(4f))
-                    .addContent(textEl(collectedLine, 12f, "#F3F7FC", bold = false))
+                    .addContent(textEl("HUNG", 11.5f, "#2DD4BF", bold = true))
                     .addContent(spacer(2f))
-                    .addContent(textEl(syncLine, 10.5f, "#8EA0B8", bold = false))
-                    .addContent(spacer(10f))
+                    .addContent(textEl(statusText, 10.5f, statusColor, bold = true))
+                    .addContent(spacer(6f))
+                    // Primary Hero: Total Rest (Sleep + Naps)
+                    .addContent(textEl(totalText, 27f, "#2CD456", bold = true))
+                    .addContent(spacer(4f))
+                    // Main Sleep & Naps split
+                    .addContent(textEl(sleepText, 12.5f, "#E9F1FA", bold = true))
+                    .addContent(spacer(2f))
+                    .addContent(textEl(napsText, 12.5f, "#2DD4BF", bold = true))
+                    .addContent(spacer(6f))
+                    // Heart Rate
+                    .addContent(textEl(hrLine, 12f, "#3898FF", bold = true))
+                    .addContent(spacer(9f))
+                    // Open Logger pill
                     .addContent(
                         LayoutElementBuilders.Box.Builder()
                             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
@@ -115,22 +122,22 @@ class SleepTileService : TileService() {
                                             .setColor(ColorBuilders.argb(Color.parseColor("#1B2A3C")))
                                             .setCorner(
                                                 ModifiersBuilders.Corner.Builder()
-                                                    .setRadius(DimensionBuilders.dp(16f))
+                                                    .setRadius(DimensionBuilders.dp(14f))
                                                     .build()
                                             )
                                             .build()
                                     )
                                     .setPadding(
                                         ModifiersBuilders.Padding.Builder()
-                                            .setStart(DimensionBuilders.dp(14f))
-                                            .setEnd(DimensionBuilders.dp(14f))
-                                            .setTop(DimensionBuilders.dp(6f))
-                                            .setBottom(DimensionBuilders.dp(6f))
+                                            .setStart(DimensionBuilders.dp(12f))
+                                            .setEnd(DimensionBuilders.dp(12f))
+                                            .setTop(DimensionBuilders.dp(5f))
+                                            .setBottom(DimensionBuilders.dp(5f))
                                             .build()
                                     )
                                     .build()
                             )
-                            .addContent(textEl("Open Logger", 11.5f, "#EAF3FF", bold = true))
+                            .addContent(textEl("Open Logger", 10.5f, "#EAF3FF", bold = true))
                             .build()
                     )
                     .build()

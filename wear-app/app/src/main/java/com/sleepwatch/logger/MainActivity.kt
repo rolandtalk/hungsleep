@@ -25,6 +25,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var store: LocalStore
     private lateinit var tvStatus: TextView
+    private lateinit var tvRestHero: TextView
+    private lateinit var tvSleepNapSplit: TextView
     private lateinit var tvLiveHr: TextView
     private lateinit var tvWearBadge: TextView
     private lateinit var tvMotionMetrics: TextView
@@ -73,6 +75,8 @@ class MainActivity : AppCompatActivity() {
         store = LocalStore(this)
 
         tvStatus = findViewById(R.id.tvStatus)
+        tvRestHero = findViewById(R.id.tvRestHero)
+        tvSleepNapSplit = findViewById(R.id.tvSleepNapSplit)
         tvLiveHr = findViewById(R.id.tvLiveHr)
         tvWearBadge = findViewById(R.id.tvWearBadge)
         tvMotionMetrics = findViewById(R.id.tvMotionMetrics)
@@ -119,6 +123,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Thread {
                     SyncClient(this, store).syncAll(null, uploadRaw = SyncClient.isOnCharger(this))
+                    try {
+                        androidx.wear.tiles.TileService.getUpdater(this)
+                            .requestUpdate(SleepTileService::class.java)
+                    } catch (_: Exception) {}
                     runOnUiThread { refreshUi() }
                 }.start()
             }
@@ -184,7 +192,11 @@ class MainActivity : AppCompatActivity() {
         )
         btnToggleLogging.setTextColor(if (running) Color.WHITE else Color.parseColor("#041008"))
 
-        val hrStr = LiveState.lastHrBpm?.let { String.format(Locale.US, "%.0f bpm", it) } ?: "-- bpm"
+        val rest = AppPrefs.getRestSummary(this)
+        tvRestHero.text = "Rest: ${SleepTileService.fmtDur(rest.totalRestMin)}"
+        tvSleepNapSplit.text = "Sleep ${SleepTileService.fmtDur(rest.mainSleepMin)} · Naps ${SleepTileService.fmtDur(rest.napMin)} (${rest.napCount})"
+
+        val hrStr = LiveState.lastHrBpm?.let { String.format(Locale.US, "♥ %.0f bpm", it) } ?: "♥ -- bpm"
         tvLiveHr.text = hrStr
 
         if (LiveState.lastOnBody) {
