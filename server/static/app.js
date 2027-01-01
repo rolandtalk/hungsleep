@@ -222,10 +222,16 @@ function renderAll() {
 
   if (d.devices && d.devices.length > 0) {
     const dev = d.devices[0];
-    document.getElementById("heroSync").textContent =
-      `${dev.model || dev.device_id} · ${d.totals.epoch_count} epochs · synced ${fmtTime24(dev.last_sync_ms)}`;
+    const syncSummary = `${dev.model || dev.device_id} · ${d.totals.epoch_count} epochs · synced ${fmtTime24(dev.last_sync_ms)}`;
+    document.getElementById("heroSync").textContent = syncSummary;
+    const liveEl = document.getElementById("remarkDeviceLive");
+    if (liveEl) {
+      liveEl.textContent = `Live: ${dev.model || dev.device_id} (${dev.device_id}) · last sync ${fmtTime24(dev.last_sync_ms)} · ${d.totals.epoch_count} epochs this day`;
+    }
   } else {
     document.getElementById("heroSync").textContent = "Waiting for Pixel Watch 3 sync...";
+    const liveEl = document.getElementById("remarkDeviceLive");
+    if (liveEl) liveEl.textContent = "Live: waiting for Pixel Watch 3 sync...";
   }
 
   document.getElementById("baselineBadge").textContent =
@@ -1172,6 +1178,37 @@ function init() {
   document.getElementById("btnExportCsv").addEventListener("click", () => {
     window.location.href = `/api/export/epochs.csv?date=${state.date}`;
   });
+
+  // Remark panel modal
+  const remarkModal = document.getElementById("remarkModal");
+  const btnRemark = document.getElementById("btnRemark");
+  const btnCloseRemark = document.getElementById("btnCloseRemark");
+  const btnCopyChatId = document.getElementById("btnCopyChatId");
+  const closeRemark = () => remarkModal && remarkModal.classList.add("hidden");
+  if (btnRemark && remarkModal) {
+    btnRemark.addEventListener("click", () => remarkModal.classList.remove("hidden"));
+    if (btnCloseRemark) btnCloseRemark.addEventListener("click", closeRemark);
+    remarkModal.addEventListener("click", (ev) => {
+      if (ev.target === remarkModal) closeRemark();
+    });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !remarkModal.classList.contains("hidden")) closeRemark();
+    });
+  }
+  if (btnCopyChatId) {
+    btnCopyChatId.addEventListener("click", async () => {
+      const text = document.getElementById("remarkChatId")?.textContent?.trim() || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        btnCopyChatId.textContent = "Copied ✓";
+        setTimeout(() => { btnCopyChatId.textContent = "Copy"; }, 1800);
+      } catch {
+        btnCopyChatId.textContent = "Select & Copy";
+        setTimeout(() => { btnCopyChatId.textContent = "Copy"; }, 1800);
+      }
+    });
+  }
 
   const bindSlider = (id, labelId, key) => {
     const inp = document.getElementById(id);

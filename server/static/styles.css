@@ -227,6 +227,12 @@ select {
   border-color: rgba(91, 94, 245, 0.45);
 }
 
+.pill-remark {
+  background: rgba(45, 212, 191, 0.14);
+  color: #7eece0;
+  border-color: rgba(45, 212, 191, 0.36);
+}
+
 /* Sleep Bank & Onset Latency strip */
 .bank-strip {
   display: grid;
@@ -904,6 +910,161 @@ h2 {
 
 .remark-footer a:hover {
   text-decoration: underline;
+}
+
+/* Remark Panel Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 5, 10, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 100;
+}
+
+.remark-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #0b1119;
+  border: 1px solid #26364b;
+  border-radius: 18px;
+  padding: 18px 18px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+
+.remark-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.remark-modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 750;
+  color: var(--text);
+}
+
+.remark-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.remark-card {
+  background: #101824;
+  border: 1px solid #1e2c3e;
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+
+.remark-card-k {
+  font-size: 10.5px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.remark-card-v {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.remark-card-v a {
+  color: var(--teal);
+  text-decoration: none;
+}
+
+.remark-card-v a:hover {
+  text-decoration: underline;
+}
+
+.remark-card code {
+  background: #090e16;
+  color: #dbe7f5;
+  border: 1px solid #1f2e42;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.remark-card-note {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #8fa3bc;
+}
+
+.remark-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(56, 152, 255, 0.16);
+  color: #8bc2ff;
+  border: 1px solid rgba(56, 152, 255, 0.34);
+  vertical-align: middle;
+}
+
+.remark-badge.teal {
+  background: rgba(45, 212, 191, 0.16);
+  color: #7eece0;
+  border-color: rgba(45, 212, 191, 0.35);
+}
+
+.remark-device-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.remark-live-status {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--green);
+}
+
+.remark-chat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.copy-mini-btn {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid #2b3c54;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.copy-mini-btn:hover {
+  background: #1a2535;
 }
 
 @media (max-width: 920px) {

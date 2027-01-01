@@ -10,7 +10,7 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
 </head>
 <body>
   <div class="shell">
@@ -27,6 +27,7 @@
         <button id="btnDemoSeed" class="pill-btn pill-accent">Load 7d Demo</button>
         <button id="btnDemoClear" class="pill-btn">Clear</button>
         <button id="btnExportCsv" class="pill-btn">Export CSV</button>
+        <button id="btnRemark" class="pill-btn pill-remark" title="Project, host, device &amp; chat remarks">&#8505; Remark</button>
       </div>
     </header>
 
@@ -267,10 +268,78 @@
       <div class="remark-item"><span class="remark-k">Host</span> <code>ropitwo</code></div>
       <div class="remark-item"><span class="remark-k">Domain</span> <a href="https://hungsleep.usdollar.win" target="_blank" rel="noopener">https://hungsleep.usdollar.win</a></div>
       <div class="remark-item"><span class="remark-k">Repo</span> <a href="https://github.com/rolandtalk/hungsleep" target="_blank" rel="noopener">https://github.com/rolandtalk/hungsleep</a></div>
+      <div class="remark-item"><span class="remark-k">Devices</span> <code>Pixel Watch 3 &rarr; ropitwo</code></div>
       <div class="remark-item"><span class="remark-k">Ref Chat ID</span> <code>caa7a71e-f835-43ff-b6e5-60c20f9f6fa1</code></div>
     </footer>
   </div>
 
-  <script src="/static/app.js?v=9"></script>
+  <!-- Remark / System Reference Panel Modal -->
+  <div id="remarkModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="remarkModalTitle">
+    <div class="remark-modal">
+      <div class="remark-modal-head">
+        <div>
+          <h2 id="remarkModalTitle">HungSleep &middot; System Remark</h2>
+          <p class="panel-sub">Architecture, host, device relevancy &amp; session reference</p>
+        </div>
+        <button id="btnCloseRemark" class="icon-btn" aria-label="Close remark panel" title="Close">&#10005;</button>
+      </div>
+
+      <div class="remark-grid">
+        <div class="remark-card">
+          <div class="remark-card-k">GitHub Repo</div>
+          <div class="remark-card-v">
+            <a href="https://github.com/rolandtalk/hungsleep" target="_blank" rel="noopener">https://github.com/rolandtalk/hungsleep</a>
+          </div>
+          <div class="remark-card-note">FastAPI backend (<code>server/</code>) + Wear OS app &amp; 4 Tiles (<code>wear-app/</code>)</div>
+        </div>
+
+        <div class="remark-card">
+          <div class="remark-card-k">Public Domain</div>
+          <div class="remark-card-v">
+            <a href="https://hungsleep.usdollar.win" target="_blank" rel="noopener">https://hungsleep.usdollar.win</a>
+          </div>
+          <div class="remark-card-note">Published via Cloudflare Tunnel (<code>hungsleep-tunnel.service</code>)</div>
+        </div>
+
+        <div class="remark-card">
+          <div class="remark-card-k">Host Machine</div>
+          <div class="remark-card-v"><code>ropitwo</code> <span class="remark-badge">Raspberry Pi</span></div>
+          <div class="remark-card-note">
+            <code>hungsleep-web.service</code> on <code>127.0.0.1:18801</code> &middot; SQLite DB &middot; repo at <code>/home/ropi/hungsleep</code>
+          </div>
+        </div>
+
+        <div class="remark-card">
+          <div class="remark-card-k">Devices Relevancy</div>
+          <ul class="remark-device-list">
+            <li>
+              <strong>Pixel Watch 3</strong> <span class="remark-badge teal">Primary Sensor</span>
+              <div class="remark-card-note">Runs <code>Sleep Logger</code> (<code>com.sleepwatch.logger</code>): 24/7 wrist stillness + HR 30s epochs, 30-min Doze-safe auto-sync to <code>hungsleep.usdollar.win</code>, and hosts the <code>HungSleep</code> Tile (plus <code>TG</code>, <code>Chan</code>, <code>PH</code> companion tiles).</div>
+              <div id="remarkDeviceLive" class="remark-live-status">Live sync status: checking...</div>
+            </li>
+            <li>
+              <strong>Phone / Desktop Browser</strong> <span class="remark-badge">Viewer &amp; Control</span>
+              <div class="remark-card-note">Views 24/7 sleep &amp; nap totals (7h target), confirms/rejects bouts, adjusts detection thresholds, and logs sleep/dream journal.</div>
+            </li>
+            <li>
+              <strong>Mac Mini</strong> <span class="remark-badge">Dev &amp; Deploy</span>
+              <div class="remark-card-note">Source editing, Wear OS APK builds &amp; ADB installs, Git pushes, and SSH deploys to <code>ropitwo</code>.</div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="remark-card">
+          <div class="remark-card-k">Chat ID</div>
+          <div class="remark-chat-row">
+            <code id="remarkChatId">caa7a71e-f835-43ff-b6e5-60c20f9f6fa1</code>
+            <button id="btnCopyChatId" type="button" class="copy-mini-btn">Copy</button>
+          </div>
+          <div class="remark-card-note">Antigravity conversation reference for this build</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>
