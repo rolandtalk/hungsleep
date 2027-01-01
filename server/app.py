@@ -94,54 +94,113 @@ def day_bounds_ms(date_str: str, night_hour: int = 0) -> tuple[int, int]:
     return start_ms, end_ms
 
 
+def _overlap_ratio(a_start: int, a_end: int, b_start: int, b_end: int) -> float:
+    inter = max(0, min(a_end, b_end) - max(a_start, b_start))
+    if inter <= 0:
+        return 0.0
+    shorter = max(1, min(a_end - a_start, b_end - b_start))
+    return inter / shorter
+
+
 def merge_bouts_with_overrides(
     auto_bouts: List[Dict[str, Any]],
     overrides: Dict[str, Dict[str, Any]],
+    scored_epochs: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
+    """
+    Reconcile auto-detected bouts with saved user overrides (confirmed/rejected/manual).
+    Matches both exact bout_key AND overlapping intervals (>= 25% overlap) so that
+    when baseline HR shifts as new daytime epochs arrive, an already-confirmed/rejected
+    bout supersedes the shifted auto-bout instead of creating duplicate overlapping cards.
+    """
     merged: List[Dict[str, Any]] = []
-    seen_keys = set()
+    used_override_keys: set[str] = set()
+    override_list = list(overrides.values())
+
+    def stats_for_range(ts_s: int, ts_e: int, fallback_b: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        if scored_epochs:
+            sl = [e for e in scored_epochs if ts_s <= int(e["ts_start_ms"]) < ts_e]
+            if sl:
+                hrs = [float(x["hr_mean"]) for x in sl if x.get("hr_mean") is not None]
+                enmos = [float(x.get("enmo_mg", 0.0)) for x in sl]
+                slp_ratio = sum(1 for x in sl if x.get("is_sleep_like")) / len(sl)
+                return {
+                    "avg_hr": round(sum(hrs) / len(hrs), 1) if hrs else None,
+                    "min_hr": round(min(hrs), 1) if hrs else None,
+                    "avg_enmo_mg": round(sum(enmos) / len(enmos), 2),
+                    "efficiency_pct": round(slp_ratio * 100.0),
+                }
+        if fallback_b:
+            return {
+                "avg_hr": fallback_b.get("avg_hr"),
+                "min_hr": fallback_b.get("min_hr"),
+                "avg_enmo_mg": fallback_b.get("avg_enmo_mg", 0.0),
+                "efficiency_pct": fallback_b.get("efficiency_pct"),
+            }
+        return {"avg_hr": None, "min_hr": None, "avg_enmo_mg": 0.0, "efficiency_pct": None}
 
     for b in auto_bouts:
         key = b["bout_key"]
-        seen_keys.add(key)
-        if key in overrides:
-            ov = overrides[key]
-            dur_min = round((int(ov["ts_end_ms"]) - int(ov["ts_start_ms"])) / 60000.0, 1)
+        matched_ov = overrides.get(key)
+        if matched_ov is None:
+            # Find strongest overlapping saved override
+            best_ratio = 0.0
+            for ov in override_list:
+                r = _overlap_ratio(
+                    int(b["ts_start_ms"]),
+                    int(b["ts_end_ms"]),
+                    int(ov["ts_start_ms"]),
+                    int(ov["ts_end_ms"]),
+                )
+                if r >= 0.25 and r > best_ratio:
+                    best_ratio = r
+                    matched_ov = ov
+
+        if matched_ov is not None:
+            ov_key = matched_ov["bout_key"]
+            if ov_key in used_override_keys:
+                continue  # Already emitted via another overlapping auto bout
+            used_override_keys.add(ov_key)
+            ov_s = int(matched_ov["ts_start_ms"])
+            ov_e = int(matched_ov["ts_end_ms"])
+            dur_min = round((ov_e - ov_s) / 60000.0, 1)
+            st = stats_for_range(ov_s, ov_e, b)
             merged.append(
                 {
                     **b,
-                    "ts_start_ms": int(ov["ts_start_ms"]),
-                    "ts_end_ms": int(ov["ts_end_ms"]),
+                    "bout_key": ov_key,
+                    "ts_start_ms": ov_s,
+                    "ts_end_ms": ov_e,
                     "duration_min": dur_min,
-                    "kind": ov["kind"],
-                    "status": ov["status"],
-                    "note": ov.get("note", ""),
+                    "kind": matched_ov["kind"],
+                    "status": matched_ov["status"],
+                    "note": matched_ov.get("note", ""),
+                    **st,
                 }
             )
         else:
             merged.append(b)
 
-    # Add user manual bouts not matching an auto key
+    # Add user manual/confirmed overrides that didn't match any auto bout
     for key, ov in overrides.items():
-        if key in seen_keys:
+        if key in used_override_keys or ov["status"] == "rejected":
             continue
-        if ov["status"] == "rejected":
-            continue
-        dur_min = round((int(ov["ts_end_ms"]) - int(ov["ts_start_ms"])) / 60000.0, 1)
+        ov_s = int(ov["ts_start_ms"])
+        ov_e = int(ov["ts_end_ms"])
+        dur_min = round((ov_e - ov_s) / 60000.0, 1)
+        st = stats_for_range(ov_s, ov_e)
         merged.append(
             {
                 "bout_key": key,
-                "ts_start_ms": int(ov["ts_start_ms"]),
-                "ts_end_ms": int(ov["ts_end_ms"]),
+                "ts_start_ms": ov_s,
+                "ts_end_ms": ov_e,
                 "duration_min": dur_min,
                 "kind": ov["kind"],
                 "status": ov["status"],
-                "avg_hr": None,
-                "min_hr": None,
-                "avg_enmo_mg": 0.0,
                 "confidence": 1.0,
                 "source": "manual",
                 "note": ov.get("note", ""),
+                **st,
             }
         )
 
@@ -243,7 +302,7 @@ def get_day(
     )
     result = detect_sleep_bouts(epochs, cfg)
     overrides = db.get_overrides_range(start_ms, end_ms)
-    bouts = merge_bouts_with_overrides(result["bouts"], overrides)
+    bouts = merge_bouts_with_overrides(result["bouts"], overrides, result["scored_epochs"])
 
     active_bouts = [b for b in bouts if b["status"] != "rejected"]
     main_sleep_min = round(sum(b["duration_min"] for b in active_bouts if b["kind"] == "main_sleep"), 1)
@@ -323,7 +382,7 @@ def get_summary(
         s_ms, e_ms = day_bounds_ms(d, nh)
         epochs = db.get_epochs_range(s_ms, e_ms)
         res = detect_sleep_bouts(epochs, cfg)
-        bouts = merge_bouts_with_overrides(res["bouts"], db.get_overrides_range(s_ms, e_ms))
+        bouts = merge_bouts_with_overrides(res["bouts"], db.get_overrides_range(s_ms, e_ms), res["scored_epochs"])
         active = [b for b in bouts if b["status"] != "rejected"]
         main_m = round(sum(b["duration_min"] for b in active if b["kind"] == "main_sleep"), 1)
         nap_m = round(sum(b["duration_min"] for b in active if b["kind"] == "nap"), 1)

@@ -165,7 +165,8 @@ def detect_sleep_bouts(
         raw_runs.append((start_idx, len(smoothed) - 1))
 
     # 3. Merge runs separated by brief awakenings (<= max_gap_merge_minutes)
-    #    as long as the watch was NOT taken off-body during the gap!
+    #    ONLY if the watch stayed on-body AND the gap did not contain vigorous
+    #    awake activity (e.g. standing up / walking around, ENMO >= 60 mg or std >= 150 mg).
     max_gap_ms = int(cfg.max_gap_merge_minutes * 60 * 1000)
     merged_runs: List[tuple[int, int]] = []
     for run_start, run_end in raw_runs:
@@ -174,10 +175,13 @@ def detect_sleep_bouts(
             continue
         prev_start, prev_end = merged_runs[-1]
         gap_ms = int(ordered[run_start]["ts_start_ms"]) - int(ordered[prev_end]["ts_end_ms"])
-        gap_has_off_body = any(
-            not ordered[k].get("on_body", True) for k in range(prev_end + 1, run_start)
+        gap_slice = ordered[prev_end + 1 : run_start]
+        gap_has_off_body = any(not ep.get("on_body", True) for ep in gap_slice)
+        gap_has_vigorous_wake = any(
+            float(ep.get("enmo_mg", 0.0)) >= 60.0 or float(ep.get("acc_std_mg", 0.0)) >= 150.0
+            for ep in gap_slice
         )
-        if gap_ms <= max_gap_ms and not gap_has_off_body:
+        if gap_ms <= max_gap_ms and not gap_has_off_body and not gap_has_vigorous_wake:
             merged_runs[-1] = (prev_start, run_end)
         else:
             merged_runs.append((run_start, run_end))

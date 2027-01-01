@@ -90,6 +90,52 @@ class TestSleepNapDetector(unittest.TestCase):
         self.assertEqual(bouts[2]["kind"], "nap")
         self.assertAlmostEqual(bouts[2]["duration_min"], 30.0, delta=2.0)
 
+    def test_does_not_merge_across_vigorous_awake_walking_gap(self):
+        start_ms = 1_800_000_000_000
+        epochs = []
+        # 10m quiet sitting (too short for nap) + 3m vigorous walking + 25m real nap + 20m active awake
+        for i in range(116):
+            ts_s = start_ms + i * 30_000
+            ts_e = ts_s + 30_000
+            m = i * 0.5
+            if m < 10:  # quiet sitting
+                enmo, std, dang, hr = 0.5, 2.0, 1.0, 72.0
+            elif m < 13:  # vigorous walking/standing up!
+                enmo, std, dang, hr = 120.0, 260.0, 35.0, 86.0
+            elif m < 38:  # real 25-min nap
+                enmo, std, dang, hr = 0.2, 0.8, 0.2, 68.0
+            else:  # active awake baseline (~84 bpm)
+                enmo, std, dang, hr = 45.0, 40.0, 20.0, 84.0
+            epochs.append({
+                "ts_start_ms": ts_s, "ts_end_ms": ts_e,
+                "enmo_mg": enmo, "acc_std_mg": std,
+                "angle_z_deg": 5.0, "angle_z_change_deg": dang,
+                "hr_mean": hr, "on_body": True,
+            })
+        res = detect_sleep_bouts(epochs, DetectorConfig())
+        self.assertEqual(len(res["bouts"]), 1, f"Should not merge across walking gap: {res['bouts']}")
+        self.assertAlmostEqual(res["bouts"][0]["duration_min"], 25.0, delta=2.0)
+
+    def test_overlapping_confirmed_override_supersedes_shifted_auto_bout(self):
+        from app import merge_bouts_with_overrides
+
+        auto = [{
+            "bout_key": "1000_5000", "ts_start_ms": 1000, "ts_end_ms": 5000,
+            "duration_min": 66.7, "kind": "nap", "status": "candidate",
+            "avg_hr": 75.0, "min_hr": 70.0, "avg_enmo_mg": 1.0, "efficiency_pct": 85,
+            "confidence": 0.9, "source": "auto",
+        }]
+        overrides = {
+            "2500_4900": {
+                "bout_key": "2500_4900", "ts_start_ms": 2500, "ts_end_ms": 4900,
+                "kind": "nap", "status": "confirmed", "note": "",
+            }
+        }
+        merged = merge_bouts_with_overrides(auto, overrides)
+        self.assertEqual(len(merged), 1, f"Overlapping override must supersede auto bout: {merged}")
+        self.assertEqual(merged[0]["status"], "confirmed")
+        self.assertEqual(merged[0]["ts_start_ms"], 2500)
+
 
 if __name__ == "__main__":
     unittest.main()
