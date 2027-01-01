@@ -38,23 +38,19 @@ class SleepTileService : TileService() {
         val statusText = if (running) "● LOGGING" else "○ STOPPED"
         val statusColor = if (running) Color.parseColor("#2CD456") else Color.parseColor("#FF5E6C")
 
-        val totalText = fmtDur(rest.totalRestMin)
-        val sleepText = "Sleep ${fmtDur(rest.mainSleepMin)}"
-        val napsText = if (rest.napCount > 0) {
-            "Naps ${fmtDur(rest.napMin)} (${rest.napCount})"
-        } else {
-            "Naps 0m"
-        }
-
         val liveOrAvgHr = when {
             LiveState.lastHrBpm != null -> String.format(Locale.US, "%.0f", LiveState.lastHrBpm)
             local.hrAvg != null -> String.format(Locale.US, "%.0f", local.hrAvg)
             else -> "--"
         }
-        val hrLine = if (rest.minSleepHr != null) {
-            String.format(Locale.US, "♥ %s bpm  ·  min %.0f", liveOrAvgHr, rest.minSleepHr)
+        val minHrTag = rest.minSleepHr?.let { String.format(Locale.US, "min %.0f", it) } ?: ""
+
+        val totalText = "Rest ${fmtDur(rest.totalRestMin)}"
+        val sleepText = "Sleep ${fmtDur(rest.mainSleepMin)}"
+        val napsText = if (rest.napCount > 0) {
+            "Naps ${fmtDur(rest.napMin)} (${rest.napCount})"
         } else {
-            "♥ $liveOrAvgHr bpm"
+            "Naps 0m"
         }
 
         val launchAppAction = ActionBuilders.LaunchAction.Builder()
@@ -71,6 +67,72 @@ class SleepTileService : TileService() {
             .setOnClick(launchAppAction)
             .build()
 
+        val hrRow = LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(textEl("♥ ", 26f, "#FF4D6D", bold = true))
+            .addContent(textEl(liveOrAvgHr, 34f, "#46A8FF", bold = true))
+            .addContent(textEl(" bpm", 13f, "#8CC8FF", bold = true))
+            .build()
+
+        val sleepNapRow = LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(textEl(sleepText, 11.5f, "#E9F1FA", bold = true))
+            .addContent(textEl(" · ", 11.5f, "#6F8299", bold = true))
+            .addContent(textEl(napsText, 11.5f, "#2DD4BF", bold = true))
+            .build()
+
+        val colBuilder = LayoutElementBuilders.Column.Builder()
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .addContent(textEl("HungSleep", 11.5f, "#2DD4BF", bold = true))
+            .addContent(spacer(2f))
+            .addContent(textEl(statusText, 10f, statusColor, bold = true))
+            .addContent(spacer(5f))
+            // Hero: Heart Logo + HR (largest element)
+            .addContent(hrRow)
+
+        if (minHrTag.isNotEmpty()) {
+            colBuilder.addContent(textEl("sleep $minHrTag bpm", 10f, "#7B93B2", bold = false))
+        }
+
+        colBuilder
+            .addContent(spacer(6f))
+            // Sleep & Naps directly underneath HR
+            .addContent(textEl(totalText, 15.5f, "#2CD456", bold = true))
+            .addContent(spacer(2f))
+            .addContent(sleepNapRow)
+            .addContent(spacer(8f))
+            // Open Logger pill
+            .addContent(
+                LayoutElementBuilders.Box.Builder()
+                    .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                    .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+                    .setModifiers(
+                        ModifiersBuilders.Modifiers.Builder()
+                            .setClickable(clickableRoot)
+                            .setBackground(
+                                ModifiersBuilders.Background.Builder()
+                                    .setColor(ColorBuilders.argb(Color.parseColor("#1B2A3C")))
+                                    .setCorner(
+                                        ModifiersBuilders.Corner.Builder()
+                                            .setRadius(DimensionBuilders.dp(14f))
+                                            .build()
+                                    )
+                                    .build()
+                            )
+                            .setPadding(
+                                ModifiersBuilders.Padding.Builder()
+                                    .setStart(DimensionBuilders.dp(12f))
+                                    .setEnd(DimensionBuilders.dp(12f))
+                                    .setTop(DimensionBuilders.dp(5f))
+                                    .setBottom(DimensionBuilders.dp(5f))
+                                    .build()
+                            )
+                            .build()
+                    )
+                    .addContent(textEl("Open Logger", 10.5f, "#EAF3FF", bold = true))
+                    .build()
+            )
+
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.expand())
             .setHeight(DimensionBuilders.expand())
@@ -86,62 +148,12 @@ class SleepTileService : TileService() {
                     )
                     .setPadding(
                         ModifiersBuilders.Padding.Builder()
-                            .setAll(DimensionBuilders.dp(12f))
+                            .setAll(DimensionBuilders.dp(10f))
                             .build()
                     )
                     .build()
             )
-            .addContent(
-                LayoutElementBuilders.Column.Builder()
-                    .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-                    .addContent(textEl("HungSleep", 12f, "#2DD4BF", bold = true))
-                    .addContent(spacer(2f))
-                    .addContent(textEl(statusText, 10.5f, statusColor, bold = true))
-                    .addContent(spacer(6f))
-                    // Primary Hero: Total Rest (Sleep + Naps)
-                    .addContent(textEl(totalText, 27f, "#2CD456", bold = true))
-                    .addContent(spacer(4f))
-                    // Main Sleep & Naps split
-                    .addContent(textEl(sleepText, 12.5f, "#E9F1FA", bold = true))
-                    .addContent(spacer(2f))
-                    .addContent(textEl(napsText, 12.5f, "#2DD4BF", bold = true))
-                    .addContent(spacer(6f))
-                    // Heart Rate
-                    .addContent(textEl(hrLine, 12f, "#3898FF", bold = true))
-                    .addContent(spacer(9f))
-                    // Open Logger pill
-                    .addContent(
-                        LayoutElementBuilders.Box.Builder()
-                            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-                            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-                            .setModifiers(
-                                ModifiersBuilders.Modifiers.Builder()
-                                    .setClickable(clickableRoot)
-                                    .setBackground(
-                                        ModifiersBuilders.Background.Builder()
-                                            .setColor(ColorBuilders.argb(Color.parseColor("#1B2A3C")))
-                                            .setCorner(
-                                                ModifiersBuilders.Corner.Builder()
-                                                    .setRadius(DimensionBuilders.dp(14f))
-                                                    .build()
-                                            )
-                                            .build()
-                                    )
-                                    .setPadding(
-                                        ModifiersBuilders.Padding.Builder()
-                                            .setStart(DimensionBuilders.dp(12f))
-                                            .setEnd(DimensionBuilders.dp(12f))
-                                            .setTop(DimensionBuilders.dp(5f))
-                                            .setBottom(DimensionBuilders.dp(5f))
-                                            .build()
-                                    )
-                                    .build()
-                            )
-                            .addContent(textEl("Open Logger", 10.5f, "#EAF3FF", bold = true))
-                            .build()
-                    )
-                    .build()
-            )
+            .addContent(colBuilder.build())
             .build()
 
         val timeline = TimelineBuilders.Timeline.Builder()
