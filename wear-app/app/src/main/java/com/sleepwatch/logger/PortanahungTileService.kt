@@ -32,7 +32,7 @@ import kotlin.math.roundToLong
 class PortanahungTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "2"
+        private const val RESOURCES_VERSION = "3"
         private const val CLICK_OPEN_BREAKDOWN = "ph_open_breakdown"
         private const val CLICK_BACK_SUMMARY = "ph_back_summary"
         private const val CLICK_FORCE_SYNC = "ph_force_sync"
@@ -42,7 +42,7 @@ class PortanahungTileService : TileService() {
 
         private const val BG_NAVY = "#070B12"
         private const val CARD_BG = "#0F1622"
-        private const val CARD_LINK_BG = "#121E30"
+        private const val CARD_LINK_BG = "#D95309"
         private const val BORDER_LINE = "#243044"
         private const val BORDER_LINK = "#3B82F6"
         private const val PH_RED = "#E11D48"
@@ -190,14 +190,14 @@ class PortanahungTileService : TileService() {
         val exColor = if (!s.ok) TEXT_WHITE else if (s.exPltrGainLoss >= 0.0) GREEN_POS else RED_NEG
         val exPctStr = if (s.ok) signedPct(s.exPltrGainLossPct) else "--%"
 
-        // Top-left cell: Total Market Value -> TAPPABLE link to Page 2 (Portfolio Breakdown)!
+        // Top-left cell: Total Market Value -> orange tappable link to Page 2 (Portfolio Breakdown)
         val mvCell = metricCell(
             label = "MARKET VALUE ▸",
-            labelColor = LINK_BLUE,
+            labelColor = "#FFF7ED",
             value = mvStr,
             valueColor = TEXT_WHITE,
             sub = "CUB·PSC·DBS·FT",
-            subColor = "#8DB7F0",
+            subColor = "#FED7AA",
             width = cellW,
             height = cellH,
             bgHex = CARD_LINK_BG,
