@@ -365,7 +365,9 @@ class SensorLoggingService : Service(), SensorEventListener {
 
     private fun requestTileRefresh() {
         try {
-            TileService.getUpdater(this).requestUpdate(SleepTileService::class.java)
+            val updater = TileService.getUpdater(this)
+            updater.requestUpdate(SleepTileService::class.java)
+            updater.requestUpdate(TodayGainTileService::class.java)
         } catch (_: Exception) {
         }
     }

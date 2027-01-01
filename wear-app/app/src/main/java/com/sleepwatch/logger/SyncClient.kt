@@ -191,8 +191,10 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
                 deferredRaw = rawFiles.size
             }
 
-            // 3. Pull lightweight Sleep / Nap summary back from server for the 'Hung' Tile
+            // 3. Pull lightweight Sleep / Nap summary back from server for the 'HungSleep' Tile
             fetchAndCacheRestSummary(baseUrl)
+            // 4. Refresh TodayGain portfolio summary cache for the 'TG 今天賺多少' Tile
+            TodayGainClient.fetchAndCache(context)
 
             val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
             val rawNote = if (deferredRaw > 0) "${deferredRaw}raw@base" else "+${totalRaw}raw"

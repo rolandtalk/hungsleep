@@ -2,4 +2,6 @@
     <string name="app_name">Sleep Logger</string>
     <string name="tile_name">HungSleep</string>
     <string name="tile_description">24/7 Sleep &amp; Nap Logger</string>
+    <string name="tile_todaygain_name">TG 今天賺多少</string>
+    <string name="tile_todaygain_description">台股市值與本日盈虧</string>
 </resources>
