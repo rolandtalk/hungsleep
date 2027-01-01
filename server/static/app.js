@@ -1,6 +1,6 @@
 const state = {
   date: new Date().toISOString().slice(0, 10),
-  clockMode: 24, // 24 (full day + naps) or 12 (classic analog)
+  clockMode: 12, // 12 (classic analog default) or 24 (full day + naps)
   innerMode: "rest", // 'rest' (Total/Naps/Main/HR) | 'stages' (Sleep/Light/Deep/MinHR)
   sleepGoalMin: 480,
   nightHour: 21,
@@ -775,7 +775,7 @@ function setupInteractions() {
   const clockTip = document.getElementById("clockTooltip");
   clockCanvas.addEventListener("mousemove", (ev) => {
     const d = state.dayData;
-    if (!d || !d.epochs?.length || state.clockMode !== 24) {
+    if (!d || !d.epochs?.length) {
       clockTip.classList.add("hidden");
       return;
     }
@@ -790,10 +790,23 @@ function setupInteractions() {
     }
     let angle = Math.atan2(dy, dx) + Math.PI / 2;
     if (angle < 0) angle += Math.PI * 2;
-    const hoverHour = (angle / (Math.PI * 2)) * 24;
     const nh = d.night_hour ?? 0;
-    const offsetHours = nh === 0 ? hoverHour : ((hoverHour - nh + 24) % 24);
-    const e = findNearestEpoch(d.day_start_ms + offsetHours * 3600_000);
+    let e = null;
+    if (state.clockMode === 24) {
+      const hoverHour = (angle / (Math.PI * 2)) * 24;
+      const offsetHours = nh === 0 ? hoverHour : ((hoverHour - nh + 24) % 24);
+      e = findNearestEpoch(d.day_start_ms + offsetHours * 3600_000);
+    } else {
+      // In 12h mode, check both AM and PM candidates and pick the one with data (preferring sleep/most recent)
+      const hover12 = (angle / (Math.PI * 2)) * 12;
+      const cands = [hover12, hover12 + 12]
+        .map((h) => {
+          const offsetHours = nh === 0 ? h : ((h - nh + 24) % 24);
+          return findNearestEpoch(d.day_start_ms + offsetHours * 3600_000);
+        })
+        .filter(Boolean);
+      e = cands.find((x) => x.is_sleep_like) || cands[cands.length - 1] || null;
+    }
     if (!e) { clockTip.classList.add("hidden"); return; }
 
     clockTip.innerHTML = `
