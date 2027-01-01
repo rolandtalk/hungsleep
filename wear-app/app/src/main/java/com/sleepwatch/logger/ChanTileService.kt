@@ -237,7 +237,7 @@ class ChanTileService : TileService() {
 
         return TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
-            .setFreshnessIntervalMillis(120_000L)
+            .setFreshnessIntervalMillis(0L)
             .setTileTimeline(timeline)
             .build()
     }

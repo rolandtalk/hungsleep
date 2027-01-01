@@ -135,7 +135,7 @@ class TodayGainTileService : TileService() {
 
         return TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
-            .setFreshnessIntervalMillis(300_000L)
+            .setFreshnessIntervalMillis(0L)
             .setTileTimeline(timeline)
             .build()
     }

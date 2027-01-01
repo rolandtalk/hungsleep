@@ -192,13 +192,8 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
             }
 
             // 3. Pull lightweight Sleep / Nap summary back from server for the 'HungSleep' Tile
+            // (TodayGain, Chan, and Portanahung tiles are strictly on-demand when viewed/tapped to save battery.)
             fetchAndCacheRestSummary(baseUrl)
-            // 4. Refresh TodayGain portfolio summary cache for the 'TG 今天賺多少' Tile
-            TodayGainClient.fetchAndCache(context)
-            // 5. Refresh Mom on TV (Chan) status cache for the 'Chan · Mom on TV' Tile
-            TvChanClient.fetchAndCache(context)
-            // 6. Refresh Portanahung US portfolio summary cache for the 'PH Portanahung' Tile
-            PortanahungClient.fetchAndCache(context)
 
             val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
             val rawNote = if (deferredRaw > 0) "${deferredRaw}raw@base" else "+${totalRaw}raw"

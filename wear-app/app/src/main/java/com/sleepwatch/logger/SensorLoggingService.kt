@@ -57,7 +57,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         private const val CHANNEL_ID = "sleep_logger_channel"
         private const val NOTIF_ID = 1001
         private const val ALARM_REQ_CODE = 2001
-        private const val SYNC_INTERVAL_MS = 5L * 60L * 1000L // 5 minutes
+        private const val SYNC_INTERVAL_MS = 30L * 60L * 1000L // 30 minutes (6x fewer wakeups for 24h+ battery)
         private const val RAW_ROTATE_MS = 5L * 60L * 1000L // rotate gzip chunk every 5 min
     }
 
@@ -365,11 +365,8 @@ class SensorLoggingService : Service(), SensorEventListener {
 
     private fun requestTileRefresh() {
         try {
-            val updater = TileService.getUpdater(this)
-            updater.requestUpdate(SleepTileService::class.java)
-            updater.requestUpdate(TodayGainTileService::class.java)
-            updater.requestUpdate(ChanTileService::class.java)
-            updater.requestUpdate(PortanahungTileService::class.java)
+            // Only refresh HungSleep on periodic sync; TG/Chan/PH refresh on-demand when viewed or tapped.
+            TileService.getUpdater(this).requestUpdate(SleepTileService::class.java)
         } catch (_: Exception) {
         }
     }
