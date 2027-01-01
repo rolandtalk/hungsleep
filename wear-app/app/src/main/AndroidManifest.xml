@@ -100,6 +100,21 @@
                 android:resource="@drawable/ic_chan_tv" />
         </service>
 
+        <service
+            android:name=".PortanahungTileService"
+            android:description="@string/tile_ph_description"
+            android:exported="true"
+            android:icon="@drawable/ic_portanahung"
+            android:label="@string/tile_ph_name"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/ic_portanahung" />
+        </service>
+
         <receiver
             android:name=".ConfigReceiver"
             android:exported="true">

@@ -369,6 +369,7 @@ class SensorLoggingService : Service(), SensorEventListener {
             updater.requestUpdate(SleepTileService::class.java)
             updater.requestUpdate(TodayGainTileService::class.java)
             updater.requestUpdate(ChanTileService::class.java)
+            updater.requestUpdate(PortanahungTileService::class.java)
         } catch (_: Exception) {
         }
     }

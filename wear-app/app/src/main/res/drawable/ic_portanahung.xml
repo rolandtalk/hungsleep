@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Crimson red rounded square matching Portanahung PH badge -->
+    <path
+        android:fillColor="#E11D48"
+        android:pathData="M11,4 L37,4 Q44,4 44,11 L44,37 Q44,44 37,44 L11,44 Q4,44 4,37 L4,11 Q4,4 11,4 Z" />
+    <!-- Bold white P -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,14 L18.5,14 Q23,14 23,19.5 Q23,25 18.5,25 L14,25 L14,34 L10,34 Z M14,17.5 L14,21.5 L17.8,21.5 Q19.2,21.5 19.2,19.5 Q19.2,17.5 17.8,17.5 Z" />
+    <!-- Bold white H -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M26,14 L30,14 L30,22 L35,22 L35,14 L39,14 L39,34 L35,34 L35,25.5 L30,25.5 L30,34 L26,34 Z" />
+</vector>

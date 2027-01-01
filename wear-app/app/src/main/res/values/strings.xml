@@ -6,4 +6,6 @@
     <string name="tile_todaygain_description">台股市值與本日盈虧</string>
     <string name="tile_chan_name">Chan · Mom on TV</string>
     <string name="tile_chan_description">M5Stack Chan TV &amp; Bulb Status</string>
+    <string name="tile_ph_name">PH Portanahung</string>
+    <string name="tile_ph_description">US Portfolio Summary &amp; Breakdown</string>
 </resources>
