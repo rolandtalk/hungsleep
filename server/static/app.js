@@ -533,15 +533,15 @@ function drawInnerGauge(ctx, x, y, r, valueText, labelText, pct, color, badge) {
   ctx.fillStyle = "#0a0f16";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "800 25px -apple-system, sans-serif";
-  ctx.fillText(valueText, x, y - 8);
-  ctx.font = "650 15px -apple-system, sans-serif";
+  ctx.font = "800 36px -apple-system, sans-serif";
+  ctx.fillText(valueText, x, y - 10);
+  ctx.font = "700 17px -apple-system, sans-serif";
   ctx.fillStyle = "#334155";
-  ctx.fillText(labelText, x, y + 18);
+  ctx.fillText(labelText, x, y + 22);
 
   // Small icon badge on ring top
   ctx.fillStyle = "#05090e";
-  ctx.font = "700 14px -apple-system, sans-serif";
+  ctx.font = "800 15px -apple-system, sans-serif";
   ctx.fillText(badge, x, y - r);
 }
 
