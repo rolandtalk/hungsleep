@@ -405,6 +405,7 @@ def get_day(
 def get_summary(
     end_date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
     days: int = Query(7, ge=1, le=30),
+    selected_date: Optional[str] = Query(None),
     min_nap_minutes: Optional[float] = Query(None),
     enmo_threshold_mg: Optional[float] = Query(None),
     hr_drop_bpm: Optional[float] = Query(None),
@@ -419,13 +420,16 @@ def get_summary(
         hr_drop_bpm=saved["hr_drop_bpm"] if hr_drop_bpm is None else hr_drop_bpm,
     )
     end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+    sel_dt = datetime.strptime(selected_date, "%Y-%m-%d") if selected_date else end_dt
+    bank_start_dt = sel_dt - timedelta(days=6)
     daily = []
     bank_min = 0.0
     nap_repaid_min = 0.0
     tracked_days = 0
 
     for offset in range(days - 1, -1, -1):
-        d = (end_dt - timedelta(days=offset)).strftime("%Y-%m-%d")
+        day_dt = end_dt - timedelta(days=offset)
+        d = day_dt.strftime("%Y-%m-%d")
         s_ms, e_ms = day_bounds_ms(d, nh)
         epochs = db.get_epochs_range(s_ms, e_ms)
         res = detect_sleep_bouts(epochs, cfg)
@@ -434,7 +438,7 @@ def get_summary(
         main_m = round(sum(b["duration_min"] for b in active if b["kind"] == "main_sleep"), 1)
         nap_m = round(sum(b["duration_min"] for b in active if b["kind"] == "nap"), 1)
         tot_m = round(main_m + nap_m, 1)
-        if tot_m > 0:
+        if bank_start_dt <= day_dt <= sel_dt and tot_m > 0:
             tracked_days += 1
             bank_min += (tot_m - goal_min)
             nap_repaid_min += nap_m

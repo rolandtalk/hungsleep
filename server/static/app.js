@@ -1,5 +1,27 @@
+function localDateStr(dt = new Date()) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function shiftDateStr(dateStr, deltaDays) {
+  const dt = new Date(`${dateStr}T12:00:00`);
+  dt.setDate(dt.getDate() + deltaDays);
+  return localDateStr(dt);
+}
+
+function diffDays(aStr, bStr) {
+  const a = new Date(`${aStr}T12:00:00`).getTime();
+  const b = new Date(`${bStr}T12:00:00`).getTime();
+  return Math.round((a - b) / 86_400_000);
+}
+
+const STRIP_DAYS = 14;
+
 const state = {
-  date: new Date().toISOString().slice(0, 10),
+  date: localDateStr(),
+  stripEndDate: localDateStr(),
   clockMode: 12, // 12 (classic analog default) or 24 (full day + naps)
   innerMode: "rest", // 'rest' (Total/Naps/Main/HR) | 'stages' (Sleep/Light/Deep/MinHR)
   sleepGoalMin: 420,
@@ -11,6 +33,7 @@ const state = {
   dreamMood: "",
   dayData: null,
   summaryData: null,
+  stripScrolledOnce: false,
 };
 
 function goalColor(pct) {
@@ -78,6 +101,58 @@ function fmtWeekday(dateStr) {
   return d.toLocaleDateString("en-US", { weekday: "short" });
 }
 
+function fmtDayNum(dateStr) {
+  return String(Number(dateStr.slice(8, 10)));
+}
+
+function selectDate(newDate) {
+  const today = localDateStr();
+  const clamped = newDate > today ? today : newDate;
+  if (clamped === state.date) {
+    centerActiveDayInStrip(true);
+    return;
+  }
+  state.date = clamped;
+  const picker = document.getElementById("datePicker");
+  if (picker) picker.value = clamped;
+
+  // Keep the 14-day weekday strip window covering the selected day smoothly
+  // (and always keep >= 6 prior days in the window so 7-Day Sleep Bank is exact)
+  const stripStart = shiftDateStr(state.stripEndDate, -(STRIP_DAYS - 1));
+  if (clamped > state.stripEndDate || (diffDays(state.stripEndDate, clamped) < 2 && state.stripEndDate < today)) {
+    const targetEnd = shiftDateStr(clamped, 6);
+    state.stripEndDate = targetEnd > today ? today : targetEnd;
+  } else if (diffDays(clamped, stripStart) < 6) {
+    const targetEnd = shiftDateStr(clamped, 6);
+    state.stripEndDate = targetEnd > today ? today : targetEnd;
+  }
+
+  // Immediate visual feedback on the strip before the network fetch resolves
+  document.querySelectorAll("#weekStrip .day-ring-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.date === state.date);
+  });
+  updateDayNavButtons();
+  centerActiveDayInStrip(true);
+  refreshAll();
+}
+
+function updateDayNavButtons() {
+  const nextBtn = document.getElementById("btnNextDay");
+  if (nextBtn) nextBtn.disabled = state.date >= localDateStr();
+}
+
+function centerActiveDayInStrip(smooth = true) {
+  const strip = document.getElementById("weekStrip");
+  if (!strip) return;
+  const active = strip.querySelector(".day-ring-btn.active");
+  if (!active) return;
+  const targetLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+  strip.scrollTo({
+    left: Math.max(0, targetLeft),
+    behavior: smooth ? "smooth" : "auto",
+  });
+}
+
 async function fetchJson(url, opts = {}) {
   const res = await fetch(url, opts);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -85,6 +160,8 @@ async function fetchJson(url, opts = {}) {
 }
 
 async function refreshAll() {
+  const today = localDateStr();
+  if (state.stripEndDate > today) state.stripEndDate = today;
   const q = new URLSearchParams({
     date: state.date,
     min_nap_minutes: String(state.minNap),
@@ -93,8 +170,9 @@ async function refreshAll() {
     night_hour: String(state.nightHour),
   });
   const sq = new URLSearchParams({
-    end_date: state.date,
-    days: "7",
+    end_date: state.stripEndDate,
+    selected_date: state.date,
+    days: String(STRIP_DAYS),
     min_nap_minutes: String(state.minNap),
     enmo_threshold_mg: String(state.enmo),
     hr_drop_bpm: String(state.hrDrop),
@@ -251,12 +329,15 @@ function renderJournal(journal, recentDreams) {
   });
 }
 
-/* ---------- 1. AutoSleep Top 7-Day Concentric Mini-Rings ---------- */
+/* ---------- 1. AutoSleep Swipeable Weekday Concentric Mini-Rings ---------- */
+let suppressStripClickUntil = 0;
+
 function renderWeekStrip(summary) {
   const el = document.getElementById("weekStrip");
   if (!summary || !summary.days) return;
+  const today = localDateStr();
 
-  el.innerHTML = summary.days.map((day) => {
+  const itemsHtml = summary.days.map((day) => {
     const rawPct = day.total_rest_min / state.sleepGoalMin;
     const totalPct = Math.min(1, rawPct);
     const napPct = Math.min(1, day.nap_min / 120);
@@ -266,10 +347,15 @@ function renderWeekStrip(summary) {
     const cOut = 2 * Math.PI * rOut;
     const cIn = 2 * Math.PI * rIn;
     const isActive = day.date === state.date;
+    const isToday = day.date === today;
 
     return `
-      <button class="day-ring-btn ${isActive ? "active" : ""}" data-date="${day.date}">
-        <span class="day-ring-label">${fmtWeekday(day.date)}</span>
+      <button class="day-ring-btn ${isActive ? "active" : ""}" data-date="${day.date}" type="button">
+        <span class="day-ring-label">
+          ${fmtWeekday(day.date)}
+          <span class="day-ring-num">${fmtDayNum(day.date)}</span>
+          ${isToday ? '<i class="day-ring-today-dot" title="Today"></i>' : ""}
+        </span>
         <svg width="40" height="40" viewBox="0 0 40 40">
           <circle cx="20" cy="20" r="${rOut}" fill="none" stroke="#1b2634" stroke-width="4.2" />
           <circle cx="20" cy="20" r="${rOut}" fill="none" stroke="${outerColor}" stroke-width="4.2"
@@ -289,12 +375,160 @@ function renderWeekStrip(summary) {
     `;
   }).join("");
 
+  el.innerHTML = `<div class="week-strip-track">${itemsHtml}</div>`;
+
   el.querySelectorAll(".day-ring-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.date = btn.dataset.date;
-      document.getElementById("datePicker").value = state.date;
-      refreshAll();
+      if (Date.now() < suppressStripClickUntil) return;
+      selectDate(btn.dataset.date);
     });
+  });
+
+  updateDayNavButtons();
+  requestAnimationFrame(() => {
+    centerActiveDayInStrip(state.stripScrolledOnce);
+    state.stripScrolledOnce = true;
+  });
+}
+
+function setupDaySwipeNavigation() {
+  const strip = document.getElementById("weekStrip");
+  const clockPanel = document.querySelector(".clock-panel");
+  const prevBtn = document.getElementById("btnPrevDay");
+  const nextBtn = document.getElementById("btnNextDay");
+
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => selectDate(shiftDateStr(state.date, -1)));
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => selectDate(shiftDateStr(state.date, 1)));
+  }
+
+  // Interactive horizontal swipe / drag on the weekday strip (touch + mouse)
+  if (strip) {
+    let startX = 0;
+    let startY = 0;
+    let lastDx = 0;
+    let dragging = false;
+    let horizontalLocked = false;
+    let activePointerId = null;
+
+    const getTrack = () => strip.querySelector(".week-strip-track");
+
+    const onStart = (clientX, clientY) => {
+      startX = clientX;
+      startY = clientY;
+      lastDx = 0;
+      dragging = true;
+      horizontalLocked = false;
+    };
+
+    const onMove = (clientX, clientY, preventDefaultFn) => {
+      if (!dragging) return;
+      const dx = clientX - startX;
+      const dy = clientY - startY;
+      if (!horizontalLocked) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          dragging = false;
+          return;
+        }
+        if (Math.abs(dx) > 8) {
+          horizontalLocked = true;
+          strip.classList.add("dragging");
+        }
+      }
+      if (horizontalLocked) {
+        if (preventDefaultFn) preventDefaultFn();
+        lastDx = dx;
+        const track = getTrack();
+        if (track) {
+          // Gentle resistance when swiping left past today
+          const atToday = state.date >= localDateStr();
+          const visualDx = atToday && dx < 0 ? dx * 0.25 : dx;
+          track.style.transform = `translateX(${visualDx}px)`;
+        }
+      }
+    };
+
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      strip.classList.remove("dragging");
+      const track = getTrack();
+      if (track) track.style.transform = "";
+
+      if (horizontalLocked && Math.abs(lastDx) >= 24) {
+        suppressStripClickUntil = Date.now() + 300;
+        const firstBtn = strip.querySelector(".day-ring-btn");
+        const slotW = firstBtn ? firstBtn.offsetWidth + 8 : 66;
+        const steps = Math.max(1, Math.min(7, Math.round(Math.abs(lastDx) / slotW)));
+        // Swipe right (dx > 0) -> earlier days; Swipe left (dx < 0) -> later days
+        const delta = lastDx > 0 ? -steps : steps;
+        selectDate(shiftDateStr(state.date, delta));
+      }
+      horizontalLocked = false;
+      lastDx = 0;
+    };
+
+    strip.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length !== 1) return;
+      onStart(ev.touches[0].clientX, ev.touches[0].clientY);
+    }, { passive: true });
+    strip.addEventListener("touchmove", (ev) => {
+      if (!dragging || ev.touches.length !== 1) return;
+      onMove(ev.touches[0].clientX, ev.touches[0].clientY, () => ev.preventDefault());
+    }, { passive: false });
+    strip.addEventListener("touchend", onEnd, { passive: true });
+    strip.addEventListener("touchcancel", onEnd, { passive: true });
+
+    // Desktop mouse drag on the weekday strip
+    strip.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType !== "mouse" || ev.button !== 0) return;
+      activePointerId = ev.pointerId;
+      onStart(ev.clientX, ev.clientY);
+    });
+    window.addEventListener("pointermove", (ev) => {
+      if (activePointerId !== ev.pointerId) return;
+      onMove(ev.clientX, ev.clientY);
+    });
+    window.addEventListener("pointerup", (ev) => {
+      if (activePointerId !== ev.pointerId) return;
+      activePointerId = null;
+      onEnd();
+    });
+  }
+
+  // Also allow swiping left/right directly on the main Sleep Clock card
+  if (clockPanel) {
+    let sx = 0, sy = 0, tracking = false;
+    clockPanel.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length !== 1) return;
+      sx = ev.touches[0].clientX;
+      sy = ev.touches[0].clientY;
+      tracking = true;
+    }, { passive: true });
+    clockPanel.addEventListener("touchend", (ev) => {
+      if (!tracking || !ev.changedTouches.length) return;
+      tracking = false;
+      const dx = ev.changedTouches[0].clientX - sx;
+      const dy = ev.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) >= 52 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        selectDate(shiftDateStr(state.date, dx > 0 ? -1 : 1));
+      }
+    }, { passive: true });
+  }
+
+  // Desktop keyboard left/right arrows when not typing in an input
+  window.addEventListener("keydown", (ev) => {
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      selectDate(shiftDateStr(state.date, -1));
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      selectDate(shiftDateStr(state.date, 1));
+    }
   });
 }
 
@@ -889,7 +1123,11 @@ function setupInteractions() {
 function init() {
   const picker = document.getElementById("datePicker");
   picker.value = state.date;
-  picker.addEventListener("change", () => { state.date = picker.value; refreshAll(); });
+  picker.max = localDateStr();
+  picker.addEventListener("change", () => {
+    if (picker.value) selectDate(picker.value);
+  });
+  setupDaySwipeNavigation();
 
   const b12 = document.getElementById("btnMode12");
   const b24 = document.getElementById("btnMode24");

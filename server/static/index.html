@@ -10,13 +10,17 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 <body>
   <div class="shell">
-    <!-- Top 7-day AutoSleep-style concentric mini-ring bar -->
+    <!-- Top swipeable weekday concentric mini-ring bar -->
     <header class="week-strip-wrap">
-      <div id="weekStrip" class="week-strip"></div>
+      <div class="week-nav">
+        <button id="btnPrevDay" class="week-arrow" aria-label="Previous day" title="Previous day">&#8249;</button>
+        <div id="weekStrip" class="week-strip" aria-label="Swipe left or right to switch days"></div>
+        <button id="btnNextDay" class="week-arrow" aria-label="Next day" title="Next day">&#8250;</button>
+      </div>
       <div class="util-bar">
         <button id="btnLightsOff" class="pill-btn pill-lights" title="Mark Lights Off right now to measure time to fall asleep">&#127769; Lights Off</button>
         <input type="date" id="datePicker" class="date-input" title="Jump to date" />
@@ -267,6 +271,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>
