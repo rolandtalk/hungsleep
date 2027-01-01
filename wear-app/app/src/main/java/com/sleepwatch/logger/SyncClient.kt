@@ -195,6 +195,8 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
             fetchAndCacheRestSummary(baseUrl)
             // 4. Refresh TodayGain portfolio summary cache for the 'TG 今天賺多少' Tile
             TodayGainClient.fetchAndCache(context)
+            // 5. Refresh Mom on TV (Chan) status cache for the 'Chan · Mom on TV' Tile
+            TvChanClient.fetchAndCache(context)
 
             val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
             val rawNote = if (deferredRaw > 0) "${deferredRaw}raw@base" else "+${totalRaw}raw"

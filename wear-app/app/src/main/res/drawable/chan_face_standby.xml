@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+    <!-- Classic M5Stack Stack-chan screen frame (subtle dark graphite border on pure OLED black) -->
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#222B36"
+        android:strokeWidth="4"
+        android:pathData="M24,6 L296,6 Q314,6 314,24 L314,136 Q314,154 296,154 L24,154 Q6,154 6,136 L6,24 Q6,6 24,6 Z" />
+    <!-- Left eye (iconic Stack-chan round white dot) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M96,52 A16,16 0 1,1 95.99,52 Z" />
+    <!-- Right eye -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M224,52 A16,16 0 1,1 223.99,52 Z" />
+    <!-- Classic Stack-chan horizontal pill mouth -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M132,108 L188,108 Q194,108 194,114 Q194,120 188,120 L132,120 Q126,120 126,114 Q126,108 132,108 Z" />
+</vector>

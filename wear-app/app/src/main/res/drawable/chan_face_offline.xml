@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+    <!-- Offline M5Stack Stack-chan frame -->
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#EF4444"
+        android:strokeWidth="4"
+        android:pathData="M24,6 L296,6 Q314,6 314,24 L314,136 Q314,154 296,154 L24,154 Q6,154 6,136 L6,24 Q6,6 24,6 Z" />
+    <!-- Left X eye -->
+    <path
+        android:strokeColor="#F87171"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:pathData="M82,54 L110,82 M110,54 L82,82" />
+    <!-- Right X eye -->
+    <path
+        android:strokeColor="#F87171"
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:pathData="M210,54 L238,82 M238,54 L210,82" />
+    <!-- Small worried O mouth -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E2E8F0"
+        android:strokeWidth="7"
+        android:pathData="M160,104 A12,12 0 1,1 159.99,104 Z" />
+</vector>

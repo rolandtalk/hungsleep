@@ -18,6 +18,7 @@ class BootAndUpdateReceiver : BroadcastReceiver() {
                 val updater = TileService.getUpdater(context)
                 updater.requestUpdate(SleepTileService::class.java)
                 updater.requestUpdate(TodayGainTileService::class.java)
+                updater.requestUpdate(ChanTileService::class.java)
             } catch (_: Exception) {
             }
             if (AppPrefs.isAutoLoggingEnabled(context)) {
