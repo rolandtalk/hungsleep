@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
 class SleepTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "2"
+        private const val RESOURCES_VERSION = "3"
+        private const val ID_BG_OCTOPUS = "bg_octopus"
 
         fun fmtDur(mins: Double): String {
             val m = mins.roundToInt()
@@ -133,6 +134,30 @@ class SleepTileService : TileService() {
                     .build()
             )
 
+        val bgImage = LayoutElementBuilders.Image.Builder()
+            .setResourceId(ID_BG_OCTOPUS)
+            .setWidth(DimensionBuilders.expand())
+            .setHeight(DimensionBuilders.expand())
+            .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_CROP)
+            .build()
+
+        val foregroundBox = LayoutElementBuilders.Box.Builder()
+            .setWidth(DimensionBuilders.expand())
+            .setHeight(DimensionBuilders.expand())
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .setModifiers(
+                ModifiersBuilders.Modifiers.Builder()
+                    .setPadding(
+                        ModifiersBuilders.Padding.Builder()
+                            .setAll(DimensionBuilders.dp(10f))
+                            .build()
+                    )
+                    .build()
+            )
+            .addContent(colBuilder.build())
+            .build()
+
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.expand())
             .setHeight(DimensionBuilders.expand())
@@ -146,14 +171,10 @@ class SleepTileService : TileService() {
                             .setColor(ColorBuilders.argb(Color.parseColor("#03060A")))
                             .build()
                     )
-                    .setPadding(
-                        ModifiersBuilders.Padding.Builder()
-                            .setAll(DimensionBuilders.dp(10f))
-                            .build()
-                    )
                     .build()
             )
-            .addContent(colBuilder.build())
+            .addContent(bgImage)
+            .addContent(foregroundBox)
             .build()
 
         val timeline = TimelineBuilders.Timeline.Builder()
@@ -180,9 +201,17 @@ class SleepTileService : TileService() {
     override fun onTileResourcesRequest(
         requestParams: RequestBuilders.ResourcesRequest
     ): ListenableFuture<ResourceBuilders.Resources> {
+        val bgRes = ResourceBuilders.ImageResource.Builder()
+            .setAndroidResourceByResId(
+                ResourceBuilders.AndroidImageResourceByResId.Builder()
+                    .setResourceId(R.drawable.bg_octopus)
+                    .build()
+            )
+            .build()
         return Futures.immediateFuture(
             ResourceBuilders.Resources.Builder()
                 .setVersion(RESOURCES_VERSION)
+                .addIdToImageMapping(ID_BG_OCTOPUS, bgRes)
                 .build()
         )
     }
