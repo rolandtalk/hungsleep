@@ -104,11 +104,13 @@ class MainActivity : AppCompatActivity() {
 
         btnToggleLogging.setOnClickListener {
             if (LiveState.isRunning) {
+                AppPrefs.setAutoLoggingEnabled(this, false)
                 val i = Intent(this, SensorLoggingService::class.java).apply {
                     action = SensorLoggingService.ACTION_STOP
                 }
                 startService(i)
             } else {
+                AppPrefs.setAutoLoggingEnabled(this, true)
                 requestPermissionsAndStart()
             }
         }
@@ -135,7 +137,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (AppPrefs.isAutoLoggingEnabled(this) && !LiveState.isRunning && hasCorePermissions()) {
+            startLoggingService()
+        }
         uiHandler.post(uiRefresh)
+    }
+
+    private fun hasCorePermissions(): Boolean {
+        val hrPerm = if (Build.VERSION.SDK_INT >= 36) {
+            "android.permission.health.READ_HEART_RATE"
+        } else {
+            Manifest.permission.BODY_SENSORS
+        }
+        return ContextCompat.checkSelfPermission(this, hrPerm) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onPause() {

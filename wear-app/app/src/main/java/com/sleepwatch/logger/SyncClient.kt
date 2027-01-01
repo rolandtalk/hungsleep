@@ -17,6 +17,7 @@ object AppPrefs {
     private const val PREFS = "sleep_logger_prefs"
     private const val KEY_SERVER_URL = "server_url"
     private const val KEY_RAW_MODE = "raw_mode"
+    private const val KEY_AUTO_LOGGING = "auto_logging"
     private const val KEY_LAST_SYNC = "last_sync"
     private const val KEY_TOTAL_REST_MIN = "cached_total_rest_min"
     private const val KEY_MAIN_SLEEP_MIN = "cached_main_sleep_min"
@@ -41,6 +42,14 @@ object AppPrefs {
     fun setRawModeEnabled(ctx: Context, enabled: Boolean) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_RAW_MODE, enabled).apply()
+    }
+
+    fun isAutoLoggingEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_LOGGING, true)
+
+    fun setAutoLoggingEnabled(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTO_LOGGING, enabled).apply()
     }
 
     fun getLastSyncMessage(ctx: Context): String =
