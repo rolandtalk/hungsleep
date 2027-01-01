@@ -118,7 +118,7 @@ class MainActivity : AppCompatActivity() {
                 startService(i)
             } else {
                 Thread {
-                    SyncClient(this, store).syncAll(null)
+                    SyncClient(this, store).syncAll(null, uploadRaw = SyncClient.isOnCharger(this))
                     runOnUiThread { refreshUi() }
                 }.start()
             }
@@ -222,7 +222,9 @@ class MainActivity : AppCompatActivity() {
         tvCollectedHr.text = "$hrRange  |  $spanStr"
 
         val rawFiles = store.getRawDir().listFiles()?.size ?: 0
-        tvQueueMetrics.text = "Synced: ${summary.syncedEpochs}  |  Pending: ${summary.pendingEpochs}  |  Raw: $rawFiles"
+        val onBase = SyncClient.isOnCharger(this)
+        val rawTag = if (onBase) "Raw: $rawFiles (base)" else "Raw: $rawFiles (wait base)"
+        tvQueueMetrics.text = "Synced: ${summary.syncedEpochs} | Pend: ${summary.pendingEpochs} | $rawTag"
         tvSyncStatus.text = "Last sync: ${AppPrefs.getLastSyncMessage(this)}"
         tvServerInfo.text = AppPrefs.getServerUrl(this)
 

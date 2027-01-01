@@ -1,6 +1,9 @@
 package com.sleepwatch.logger
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
@@ -56,13 +59,25 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
 
     private val deviceId: String = "${Build.MODEL.replace(" ", "_")}_${Build.DEVICE}"
 
-    fun syncAll(activeRawFile: File?): SyncResult {
+    companion object {
+        fun isOnCharger(ctx: Context): Boolean {
+            val status = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val plugged = status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            return plugged != 0
+        }
+    }
+
+    /**
+     * Syncs 30s epochs always, and uploads heavy Raw 25 Hz .jsonl.gz chunks only when
+     * `uploadRaw` is true (i.e. watch is on the charging base, or user tapped Sync Now).
+     */
+    fun syncAll(activeRawFile: File?, uploadRaw: Boolean = isOnCharger(context)): SyncResult {
         val baseUrl = AppPrefs.getServerUrl(context)
         var totalEpochs = 0
         var totalRaw = 0
 
         try {
-            // 1. Upload pending 30s epochs in batches of 300
+            // 1. Always upload lightweight 30s epochs in batches of 300
             while (true) {
                 val batch = store.getPendingEpochs(300)
                 if (batch.isEmpty()) break
@@ -100,27 +115,33 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
                 totalEpochs += batch.size
             }
 
-            // 2. Upload completed raw 25 Hz .jsonl.gz files
+            // 2. Upload completed raw 25 Hz .jsonl.gz files ONLY when on charging base (or forced)
             val rawFiles = store.listCompletedRawFiles(activeRawFile)
-            for (file in rawFiles) {
-                val encodedName = URLEncoder.encode(file.name, "UTF-8")
-                val encodedDev = URLEncoder.encode(deviceId, "UTF-8")
-                val code = postFile(
-                    "$baseUrl/api/ingest/raw?device_id=$encodedDev&filename=$encodedName",
-                    file
-                )
-                if (code in 200..299) {
-                    file.delete()
-                    totalRaw++
-                } else {
-                    val msg = "HTTP $code uploading ${file.name}"
-                    AppPrefs.setLastSyncMessage(context, msg)
-                    return SyncResult(false, totalEpochs, totalRaw, msg)
+            var deferredRaw = 0
+            if (uploadRaw) {
+                for (file in rawFiles) {
+                    val encodedName = URLEncoder.encode(file.name, "UTF-8")
+                    val encodedDev = URLEncoder.encode(deviceId, "UTF-8")
+                    val code = postFile(
+                        "$baseUrl/api/ingest/raw?device_id=$encodedDev&filename=$encodedName",
+                        file
+                    )
+                    if (code in 200..299) {
+                        file.delete()
+                        totalRaw++
+                    } else {
+                        val msg = "HTTP $code uploading ${file.name}"
+                        AppPrefs.setLastSyncMessage(context, msg)
+                        return SyncResult(false, totalEpochs, totalRaw, msg)
+                    }
                 }
+            } else {
+                deferredRaw = rawFiles.size
             }
 
             val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())
-            val msg = "OK $timeStr (+${totalEpochs}ep, +${totalRaw}raw)"
+            val rawNote = if (deferredRaw > 0) "${deferredRaw}raw@base" else "+${totalRaw}raw"
+            val msg = "OK $timeStr (+${totalEpochs}ep, $rawNote)"
             AppPrefs.setLastSyncMessage(context, msg)
             return SyncResult(true, totalEpochs, totalRaw, msg)
         } catch (e: Exception) {

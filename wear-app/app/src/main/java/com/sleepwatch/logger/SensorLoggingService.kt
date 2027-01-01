@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -73,6 +75,16 @@ class SensorLoggingService : Service(), SensorEventListener {
     private var rawWriter: BufferedWriter? = null
     private var rawChunkStartMs: Long = 0L
 
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_POWER_CONNECTED) {
+                // Watch was just placed on charging base: flush completed raw 25 Hz files + epochs
+                rotateRawFileIfNeeded(force = true)
+                triggerSyncAsync(uploadRaw = true)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -81,6 +93,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         store = LocalStore(this)
         syncClient = SyncClient(this, store)
         createNotificationChannel()
+        registerReceiver(powerReceiver, IntentFilter(Intent.ACTION_POWER_CONNECTED))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -91,13 +104,23 @@ class SensorLoggingService : Service(), SensorEventListener {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_SYNC, ACTION_ALARM_SYNC -> {
+            ACTION_SYNC -> {
+                // Manual Sync Now: upload epochs, plus raw 25Hz only if on charging base
                 rotateRawFileIfNeeded(force = true)
-                triggerSyncAsync()
+                triggerSyncAsync(uploadRaw = SyncClient.isOnCharger(this))
                 if (LiveState.isRunning) {
                     scheduleNextSyncAlarm()
                 } else {
                     stopSelf()
+                }
+                return START_STICKY
+            }
+            ACTION_ALARM_SYNC -> {
+                // Periodic background sync: epochs always, raw 25Hz ONLY when on charging base
+                rotateRawFileIfNeeded(force = true)
+                triggerSyncAsync(uploadRaw = SyncClient.isOnCharger(this))
+                if (LiveState.isRunning) {
+                    scheduleNextSyncAlarm()
                 }
                 return START_STICKY
             }
@@ -193,7 +216,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         sensorManager.unregisterListener(this)
         aggregator.forceFlush(System.currentTimeMillis())?.let { store.insertEpoch(it) }
         closeRawWriter()
-        triggerSyncAsync()
+        triggerSyncAsync(uploadRaw = SyncClient.isOnCharger(this))
         sensorThread?.quitSafely()
         sensorThread = null
         sensorHandler = null
@@ -282,10 +305,21 @@ class SensorLoggingService : Service(), SensorEventListener {
         val now = System.currentTimeMillis()
         if (rawWriter != null && !force && (now - rawChunkStartMs) < RAW_ROTATE_MS) return
         closeRawWriter()
+        pruneRawStorageIfNeeded(maxBytes = 150L * 1024L * 1024L)
         val f = File(store.getRawDir(), "raw_$now.jsonl.gz")
         rawFile = f
         rawChunkStartMs = now
         rawWriter = BufferedWriter(OutputStreamWriter(GZIPOutputStream(FileOutputStream(f)), Charsets.UTF_8))
+    }
+
+    private fun pruneRawStorageIfNeeded(maxBytes: Long) {
+        val files = store.getRawDir().listFiles()?.sortedBy { it.lastModified() } ?: return
+        var total = files.sumOf { it.length() }
+        for (f in files) {
+            if (total <= maxBytes) break
+            total -= f.length()
+            f.delete()
+        }
     }
 
     @Synchronized
@@ -325,13 +359,13 @@ class SensorLoggingService : Service(), SensorEventListener {
         alarmManager.cancel(syncAlarmPendingIntent())
     }
 
-    private fun triggerSyncAsync() {
+    private fun triggerSyncAsync(uploadRaw: Boolean = SyncClient.isOnCharger(this)) {
         val activeFile = synchronized(this) { rawFile }
         syncExecutor.execute {
             val wl = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SleepLogger:Sync")
             try {
-                wl.acquire(25_000L)
-                syncClient.syncAll(activeFile)
+                wl.acquire(30_000L)
+                syncClient.syncAll(activeFile, uploadRaw = uploadRaw)
             } finally {
                 if (wl.isHeld) wl.release()
             }
@@ -349,6 +383,7 @@ class SensorLoggingService : Service(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(powerReceiver) } catch (_: Exception) {}
         if (LiveState.isRunning) {
             stopLogging()
         }
