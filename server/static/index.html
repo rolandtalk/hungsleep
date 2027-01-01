@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sleep Clock — 24/7 Sleep &amp; Nap Tracker</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
   <div class="shell">
@@ -183,7 +183,7 @@
             <div class="empty-box">No watch epochs for this day yet. Tap <strong>Start 24/7 Logging</strong> on your Pixel Watch 3 or click <strong>Load 7d Demo</strong>.</div>
           </div>
 
-          <!-- AutoSleep-style Sleep Journal (Emoji Tags + Notes) -->
+          <!-- AutoSleep-style Sleep Journal & Dream Log -->
           <div class="journal-wrap">
             <div class="section-kicker">SLEEP JOURNAL (TAGS &amp; NOTES)</div>
             <div id="journalTags" class="tag-chips">
@@ -195,8 +195,30 @@
               <button type="button" class="tag-chip" data-tag="refreshed">&#9889; Refreshed</button>
             </div>
             <div class="journal-note-row">
-              <input type="text" id="journalNote" placeholder="Add a sleep or nap note for this day..." />
-              <button type="button" id="btnSaveJournal" class="pill-btn">Save</button>
+              <input type="text" id="journalNote" placeholder="Sleep or nap note for this day..." />
+            </div>
+
+            <div class="dream-box">
+              <div class="dream-head">
+                <span class="section-kicker" style="margin:0">&#127769; DREAM JOURNAL</span>
+                <span id="journalSavedHint" class="saved-hint hidden">Saved &#10003;</span>
+              </div>
+              <div id="dreamMoods" class="tag-chips">
+                <button type="button" class="tag-chip mood-chip" data-mood="vivid">&#10024; Vivid</button>
+                <button type="button" class="tag-chip mood-chip" data-mood="lucid">&#129504; Lucid</button>
+                <button type="button" class="tag-chip mood-chip" data-mood="peaceful">&#128524; Peaceful</button>
+                <button type="button" class="tag-chip mood-chip" data-mood="weird">&#127744; Weird</button>
+                <button type="button" class="tag-chip mood-chip" data-mood="nightmare">&#128552; Nightmare</button>
+              </div>
+              <textarea id="dreamText" rows="3" placeholder="What did you dream? Write it down while it's fresh..."></textarea>
+              <div class="dream-actions">
+                <button type="button" id="btnSaveJournal" class="pill-btn pill-accent">Save Journal &amp; Dream</button>
+              </div>
+            </div>
+
+            <div id="recentDreamsWrap" class="recent-dreams hidden">
+              <div class="section-kicker" style="margin-top:12px">RECENT DREAMS</div>
+              <div id="recentDreamsList" class="dream-list"></div>
             </div>
           </div>
         </section>
@@ -239,6 +261,6 @@
     </footer>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

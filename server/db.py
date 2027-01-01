@@ -75,6 +75,8 @@ def init_db() -> None:
                 date TEXT PRIMARY KEY,
                 tags TEXT NOT NULL DEFAULT '',
                 note TEXT NOT NULL DEFAULT '',
+                dream TEXT NOT NULL DEFAULT '',
+                dream_mood TEXT NOT NULL DEFAULT '',
                 updated_at_ms INTEGER NOT NULL
             );
 
@@ -84,6 +86,12 @@ def init_db() -> None:
             );
             """
         )
+        # Safe additive migration for existing journal tables
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(journal)").fetchall()}
+        if "dream" not in cols:
+            conn.execute("ALTER TABLE journal ADD COLUMN dream TEXT NOT NULL DEFAULT ''")
+        if "dream_mood" not in cols:
+            conn.execute("ALTER TABLE journal ADD COLUMN dream_mood TEXT NOT NULL DEFAULT ''")
 
 
 DEFAULT_SETTINGS = {
@@ -120,14 +128,30 @@ def update_settings(updates: Dict[str, float]) -> Dict[str, float]:
 
 def get_journal(date_str: str) -> Dict[str, Any]:
     with get_conn() as conn:
-        row = conn.execute("SELECT date, tags, note, updated_at_ms FROM journal WHERE date = ?", (date_str,)).fetchone()
+        row = conn.execute(
+            "SELECT date, tags, note, dream, dream_mood, updated_at_ms FROM journal WHERE date = ?",
+            (date_str,),
+        ).fetchone()
     if not row:
-        return {"date": date_str, "tags": [], "note": "", "updated_at_ms": None}
+        return {"date": date_str, "tags": [], "note": "", "dream": "", "dream_mood": "", "updated_at_ms": None}
     tags = [t for t in (row["tags"] or "").split(",") if t]
-    return {"date": row["date"], "tags": tags, "note": row["note"] or "", "updated_at_ms": row["updated_at_ms"]}
+    return {
+        "date": row["date"],
+        "tags": tags,
+        "note": row["note"] or "",
+        "dream": row["dream"] or "",
+        "dream_mood": row["dream_mood"] or "",
+        "updated_at_ms": row["updated_at_ms"],
+    }
 
 
-def save_journal(date_str: str, tags: List[str], note: str) -> Dict[str, Any]:
+def save_journal(
+    date_str: str,
+    tags: List[str],
+    note: str,
+    dream: str = "",
+    dream_mood: str = "",
+) -> Dict[str, Any]:
     import time
 
     now_ms = int(time.time() * 1000)
@@ -135,13 +159,33 @@ def save_journal(date_str: str, tags: List[str], note: str) -> Dict[str, Any]:
     with get_conn() as conn:
         conn.execute(
             """
-            INSERT INTO journal (date, tags, note, updated_at_ms)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(date) DO UPDATE SET tags=excluded.tags, note=excluded.note, updated_at_ms=excluded.updated_at_ms
+            INSERT INTO journal (date, tags, note, dream, dream_mood, updated_at_ms)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                tags=excluded.tags,
+                note=excluded.note,
+                dream=excluded.dream,
+                dream_mood=excluded.dream_mood,
+                updated_at_ms=excluded.updated_at_ms
             """,
-            (date_str, clean_tags, note.strip(), now_ms),
+            (date_str, clean_tags, note.strip(), dream.strip(), dream_mood.strip(), now_ms),
         )
     return get_journal(date_str)
+
+
+def list_recent_dreams(limit: int = 15) -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT date, dream, dream_mood, note, updated_at_ms
+            FROM journal
+            WHERE TRIM(dream) != ''
+            ORDER BY date DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def record_lights_off(ts_ms: int) -> int:

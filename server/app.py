@@ -70,6 +70,8 @@ class JournalPayload(BaseModel):
     date: str
     tags: List[str] = []
     note: str = ""
+    dream: str = ""
+    dream_mood: str = ""
 
 
 class LightsOffPayload(BaseModel):
@@ -258,7 +260,18 @@ def update_settings_api(payload: SettingsPayload) -> Dict[str, Any]:
 
 @app.post("/api/journal")
 def save_journal_api(payload: JournalPayload) -> Dict[str, Any]:
-    return {"ok": True, "journal": db.save_journal(payload.date, payload.tags, payload.note)}
+    return {
+        "ok": True,
+        "journal": db.save_journal(
+            payload.date, payload.tags, payload.note, payload.dream, payload.dream_mood
+        ),
+        "recent_dreams": db.list_recent_dreams(15),
+    }
+
+
+@app.get("/api/dreams")
+def list_dreams_api(limit: int = Query(20, ge=1, le=100)) -> Dict[str, Any]:
+    return {"dreams": db.list_recent_dreams(limit)}
 
 
 @app.post("/api/lights-off")
@@ -347,6 +360,7 @@ def get_day(
         },
         "lights_off_events": lights_off_events,
         "journal": db.get_journal(date),
+        "recent_dreams": db.list_recent_dreams(15),
         "bouts": bouts,
         "epochs": result["scored_epochs"],
         "devices": db.get_devices(),

@@ -218,6 +218,102 @@ select {
   flex: 1;
 }
 
+.dream-box {
+  margin-top: 12px;
+  padding: 11px 12px;
+  background: #0d141f;
+  border: 1px solid #1e2d42;
+  border-radius: 12px;
+}
+
+.dream-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.saved-hint {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--green);
+}
+
+.mood-chip.active {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: #9b7bff;
+  color: #f2edff;
+}
+
+#dreamText {
+  width: 100%;
+  background: #080d14;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 68px;
+}
+
+#dreamText:focus {
+  outline: none;
+  border-color: #8b5cf6;
+}
+
+.dream-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.dream-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dream-entry {
+  background: #0d141f;
+  border: 1px solid #1c2838;
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+
+.dream-entry:hover {
+  border-color: #8b5cf6;
+}
+
+.dream-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.dream-mood-pill {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.2);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.dream-entry-body {
+  font-size: 12px;
+  color: #dce6f5;
+  white-space: pre-wrap;
+}
+
 /* Main 2-column grid */
 .main-grid {
   display: grid;

@@ -8,6 +8,7 @@ const state = {
   enmo: 18,
   hrDrop: 4,
   journalTags: new Set(),
+  dreamMood: "",
   dayData: null,
   summaryData: null,
 };
@@ -189,7 +190,7 @@ function renderAll() {
     document.getElementById("onsetSub").textContent = "Tap Lights Off at bedtime";
   }
 
-  renderJournal(d.journal);
+  renderJournal(d.journal, d.recent_dreams || []);
 
   renderClockDial(d);
   renderHypnogram(d);
@@ -198,16 +199,56 @@ function renderAll() {
   renderRawSessions(d.raw_sessions || []);
 }
 
-function renderJournal(journal) {
+function renderJournal(journal, recentDreams) {
   const tags = new Set((journal && journal.tags) || []);
   state.journalTags = tags;
+  state.dreamMood = (journal && journal.dream_mood) || "";
+
   document.querySelectorAll("#journalTags .tag-chip").forEach((btn) => {
     btn.classList.toggle("active", tags.has(btn.dataset.tag));
   });
+  document.querySelectorAll("#dreamMoods .mood-chip").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.mood === state.dreamMood);
+  });
+
   const noteInput = document.getElementById("journalNote");
   if (document.activeElement !== noteInput) {
     noteInput.value = (journal && journal.note) || "";
   }
+  const dreamInput = document.getElementById("dreamText");
+  if (document.activeElement !== dreamInput) {
+    dreamInput.value = (journal && journal.dream) || "";
+  }
+
+  const wrap = document.getElementById("recentDreamsWrap");
+  const list = document.getElementById("recentDreamsList");
+  if (!recentDreams || recentDreams.length === 0) {
+    wrap.classList.add("hidden");
+    list.innerHTML = "";
+    return;
+  }
+  wrap.classList.remove("hidden");
+  list.innerHTML = recentDreams.map((item) => {
+    const moodHtml = item.dream_mood ? `<span class="dream-mood-pill">${item.dream_mood}</span>` : "";
+    const safeText = (item.dream || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return `
+      <div class="dream-entry" data-date="${item.date}">
+        <div class="dream-entry-head">
+          <strong>${item.date}</strong>
+          ${moodHtml}
+        </div>
+        <div class="dream-entry-body">${safeText}</div>
+      </div>
+    `;
+  }).join("");
+
+  list.querySelectorAll(".dream-entry").forEach((el) => {
+    el.addEventListener("click", () => {
+      state.date = el.dataset.date;
+      document.getElementById("datePicker").value = state.date;
+      refreshAll();
+    });
+  });
 }
 
 /* ---------- 1. AutoSleep Top 7-Day Concentric Mini-Rings ---------- */
@@ -926,6 +967,7 @@ function init() {
 
   const saveJournalNow = async () => {
     const note = document.getElementById("journalNote").value;
+    const dream = document.getElementById("dreamText").value;
     await fetchJson("/api/journal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -933,8 +975,13 @@ function init() {
         date: state.date,
         tags: Array.from(state.journalTags),
         note,
+        dream,
+        dream_mood: state.dreamMood,
       }),
     });
+    const hint = document.getElementById("journalSavedHint");
+    hint.classList.remove("hidden");
+    setTimeout(() => hint.classList.add("hidden"), 2000);
     await refreshAll();
   };
   document.querySelectorAll("#journalTags .tag-chip").forEach((btn) => {
@@ -943,6 +990,16 @@ function init() {
       if (state.journalTags.has(tag)) state.journalTags.delete(tag);
       else state.journalTags.add(tag);
       btn.classList.toggle("active", state.journalTags.has(tag));
+      await saveJournalNow();
+    });
+  });
+  document.querySelectorAll("#dreamMoods .mood-chip").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mood = btn.dataset.mood;
+      state.dreamMood = state.dreamMood === mood ? "" : mood;
+      document.querySelectorAll("#dreamMoods .mood-chip").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mood === state.dreamMood);
+      });
       await saveJournalNow();
     });
   });
