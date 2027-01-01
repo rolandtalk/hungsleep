@@ -309,7 +309,7 @@ function renderClockDial(d) {
   ctx.clearRect(0, 0, W, H);
 
   const outerR = W * 0.43;
-  const trackWidth = 39;
+  const trackWidth = 47;
   const hoursInDial = state.clockMode; // 24 or 12
 
   const angleForMs = (tsMs) => {
@@ -341,7 +341,7 @@ function renderClockDial(d) {
       ctx.beginPath();
       ctx.arc(cx, cy, outerR, a1, a2);
       ctx.strokeStyle = "rgba(255, 94, 108, 0.35)";
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 11;
       ctx.stroke();
     }
   }
@@ -363,7 +363,7 @@ function renderClockDial(d) {
     } else {
       ctx.strokeStyle = "#2dd4bf";
     }
-    ctx.lineWidth = trackWidth - 6;
+    ctx.lineWidth = trackWidth - 7;
     ctx.lineCap = "round";
     ctx.stroke();
     ctx.lineCap = "butt";
@@ -376,7 +376,7 @@ function renderClockDial(d) {
         ctx.beginPath();
         ctx.arc(cx, cy, outerR, ea1, ea2);
         ctx.strokeStyle = "#6c7682";
-        ctx.lineWidth = trackWidth - 9;
+        ctx.lineWidth = trackWidth - 11;
         ctx.stroke();
       }
     }
@@ -825,7 +825,7 @@ function setupInteractions() {
     const dy = ev.clientY - rect.top - rect.height / 2;
     const dist = Math.hypot(dx, dy);
     const outerPx = rect.width * 0.43;
-    if (Math.abs(dist - outerPx) > 36) {
+    if (Math.abs(dist - outerPx) > 42) {
       clockTip.classList.add("hidden");
       return;
     }
