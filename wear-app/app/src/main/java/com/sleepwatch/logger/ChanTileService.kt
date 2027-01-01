@@ -19,23 +19,21 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Elephant-Chan Wear OS Tile for Mom on TV (https://tv.usdollar.win).
+ * Read-only Elephant-Chan Wear OS Tile for Mom on TV (https://tv.usdollar.win).
  * - Left Ear represents TV Status (periwinkle blue when OFF, glows orange when TV Active / 老媽電視中).
- * - Right Ear represents & controls Bulb Status (periwinkle blue when OFF, glows warm gold when ON).
- *   Tapping the Right Ear toggles Tapo B (Bulb) via POST /api/control.
- * - Tapping Chan's center face (or left ear / footer) triggers an immediate live status sync.
+ * - Right Ear represents Bulb Status (periwinkle blue when OFF, glows warm gold when Bulb is ON).
+ * - Tapping Chan's face triggers a read-only live status sync from ropihung.
  */
 class ChanTileService : TileService() {
 
     companion object {
-        private const val RESOURCES_VERSION = "7"
+        private const val RESOURCES_VERSION = "8"
         private const val ID_ELEPHANT_TV0_BULB0 = "chan_elephant_tv0_bulb0"
         private const val ID_ELEPHANT_TV1_BULB0 = "chan_elephant_tv1_bulb0"
         private const val ID_ELEPHANT_TV0_BULB1 = "chan_elephant_tv0_bulb1"
         private const val ID_ELEPHANT_TV1_BULB1 = "chan_elephant_tv1_bulb1"
         private const val ID_ELEPHANT_OFFLINE = "chan_elephant_offline"
         private const val CLICK_CHAN_SYNC = "chan_face_sync"
-        private const val CLICK_TOGGLE_BULB = "chan_toggle_bulb"
 
         private val fetchExecutor = Executors.newSingleThreadExecutor()
 
@@ -50,37 +48,17 @@ class ChanTileService : TileService() {
         private const val ICE_FOOTER = "#BAE6FD"
     }
 
-    private enum class FeedbackKind { NONE, SYNCED, BULB_TOGGLED, BULB_FAILED }
-
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val appCtx = applicationContext
-        val clickedId = requestParams.currentState.lastClickableId
+        val tappedFace = requestParams.currentState.lastClickableId == CLICK_CHAN_SYNC
         val future = SettableFuture.create<TileBuilders.Tile>()
 
         fetchExecutor.execute {
             try {
-                when (clickedId) {
-                    CLICK_TOGGLE_BULB -> {
-                        val (status, ok) = TvChanClient.toggleBulbAndRefresh(appCtx)
-                        val fb = if (ok) FeedbackKind.BULB_TOGGLED else FeedbackKind.BULB_FAILED
-                        future.set(buildTile(status, fb))
-                    }
-                    CLICK_CHAN_SYNC -> {
-                        val status = TvChanClient.fetchAndCache(appCtx)
-                        future.set(buildTile(status, FeedbackKind.SYNCED))
-                    }
-                    else -> {
-                        val status = TvChanClient.fetchAndCache(appCtx)
-                        future.set(buildTile(status, FeedbackKind.NONE))
-                    }
-                }
+                val status = TvChanClient.fetchAndCache(appCtx)
+                future.set(buildTile(status, tappedFace))
             } catch (_: Exception) {
-                future.set(
-                    buildTile(
-                        TvChanClient.getCached(appCtx).copy(syncFailed = true),
-                        FeedbackKind.NONE
-                    )
-                )
+                future.set(buildTile(TvChanClient.getCached(appCtx).copy(syncFailed = true), tappedFace))
             }
         }
         return future
@@ -110,15 +88,11 @@ class ChanTileService : TileService() {
             )
             .build()
 
-    private fun clickable(id: String): ModifiersBuilders.Clickable =
-        ModifiersBuilders.Clickable.Builder()
-            .setId(id)
+    private fun buildTile(s: TvChanStatus, justTapped: Boolean): TileBuilders.Tile {
+        val syncClick = ModifiersBuilders.Clickable.Builder()
+            .setId(CLICK_CHAN_SYNC)
             .setOnClick(ActionBuilders.LoadAction.Builder().build())
             .build()
-
-    private fun buildTile(s: TvChanStatus, feedback: FeedbackKind): TileBuilders.Tile {
-        val syncClick = clickable(CLICK_CHAN_SYNC)
-        val bulbClick = clickable(CLICK_TOGGLE_BULB)
 
         val faceResId = when {
             !s.ok -> ID_ELEPHANT_OFFLINE
@@ -128,7 +102,6 @@ class ChanTileService : TileService() {
             else -> ID_ELEPHANT_TV0_BULB0
         }
 
-        // Top header matching mockup: Mom on TV · O STANDBY (cyan) or ● ON (orange)
         val dotText = when {
             !s.ok -> "○ OFFLINE"
             s.tvActive -> "● ON"
@@ -140,45 +113,21 @@ class ChanTileService : TileService() {
             else -> CYAN_STANDBY
         }
 
-        val topHeader = LayoutElementBuilders.Box.Builder()
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(syncClick).build())
-            .addContent(
-                LayoutElementBuilders.Row.Builder()
-                    .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-                    .addContent(textEl("Mom on TV", 10.5f, TEXT_WHITE, bold = true))
-                    .addContent(textEl(" · ", 10.5f, "#7DD3FC", bold = true))
-                    .addContent(textEl(dotText, 10.2f, dotColor, bold = true))
-                    .build()
-            )
-            .build()
-
-        // Interactive Elephant Hero (194 x 105 dp):
-        // - Left Ear + Center Face (128dp wide) -> tap to sync live status
-        // - Right Ear (66dp wide) -> tap to toggle Bulb (Tapo B) ON/OFF!
-        val leftAndFaceTouch = LayoutElementBuilders.Box.Builder()
-            .setWidth(DimensionBuilders.dp(128f))
-            .setHeight(DimensionBuilders.dp(105f))
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(syncClick).build())
-            .build()
-
-        val rightEarTouch = LayoutElementBuilders.Box.Builder()
-            .setWidth(DimensionBuilders.dp(66f))
-            .setHeight(DimensionBuilders.dp(105f))
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(bulbClick).build())
-            .build()
-
-        val touchOverlay = LayoutElementBuilders.Row.Builder()
-            .setWidth(DimensionBuilders.dp(194f))
-            .setHeight(DimensionBuilders.dp(105f))
-            .addContent(leftAndFaceTouch)
-            .addContent(rightEarTouch)
+        val topHeader = LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(textEl("Mom on TV", 10.5f, TEXT_WHITE, bold = true))
+            .addContent(textEl(" · ", 10.5f, "#7DD3FC", bold = true))
+            .addContent(textEl(dotText, 10.2f, dotColor, bold = true))
             .build()
 
         val chanFace = LayoutElementBuilders.Box.Builder()
-            .setWidth(DimensionBuilders.dp(194f))
-            .setHeight(DimensionBuilders.dp(105f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .setModifiers(
+                ModifiersBuilders.Modifiers.Builder()
+                    .setClickable(syncClick)
+                    .build()
+            )
             .addContent(
                 LayoutElementBuilders.Image.Builder()
                     .setResourceId(faceResId)
@@ -187,34 +136,21 @@ class ChanTileService : TileService() {
                     .setContentScaleMode(LayoutElementBuilders.CONTENT_SCALE_MODE_FIT)
                     .build()
             )
-            .addContent(touchOverlay)
             .build()
 
-        // Ear legend strip aligned Left (TV) <-> Right (Bulb, also tappable to toggle Bulb)
         val wattsStr = String.format(Locale.US, "%.1fW", s.tvWatts)
         val tvLabel = if (s.tvActive) "◀ TV ON $wattsStr" else "◀ TV OFF $wattsStr"
         val tvColor = if (s.tvActive) ORANGE_ACTIVE else TEXT_WHITE
         val bulbLabel = if (s.bulbOn) "Bulb ON ▶" else "Bulb OFF ▶"
         val bulbColor = if (s.bulbOn) GOLD_BULB else TEXT_WHITE
 
-        val tvPart = LayoutElementBuilders.Box.Builder()
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(syncClick).build())
+        val earStatusRow = LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .addContent(textEl(tvLabel, 10.4f, tvColor, bold = true))
-            .build()
-
-        val bulbPart = LayoutElementBuilders.Box.Builder()
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(bulbClick).build())
+            .addContent(textEl(" · ", 10.0f, "#94A3B8", bold = true))
             .addContent(textEl(bulbLabel, 10.4f, bulbColor, bold = true))
             .build()
 
-        val earStatusRow = LayoutElementBuilders.Row.Builder()
-            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(tvPart)
-            .addContent(textEl(" · ", 10.0f, "#94A3B8", bold = true))
-            .addContent(bulbPart)
-            .build()
-
-        // Session + Lux line
         val luxText = if (s.luxOnline) {
             String.format(Locale.US, "%.1f lux", s.luxValue)
         } else {
@@ -233,7 +169,6 @@ class ChanTileService : TileService() {
             else -> SKY_SUB
         }
 
-        // Footer feedback
         val timeText = if (s.syncedAtMs > 0L) {
             DateFormat.format("HH:mm:ss", s.syncedAtMs).toString()
         } else if (s.serverTimestamp.length >= 19) {
@@ -243,31 +178,15 @@ class ChanTileService : TileService() {
         }
 
         val footerText = when {
-            s.syncFailed -> "Sync failed · Tap face ↻"
-            feedback == FeedbackKind.BULB_FAILED -> "Bulb failed · Retry ↻"
-            feedback == FeedbackKind.BULB_TOGGLED ->
-                if (s.bulbOn) "✓ Bulb ON · $timeText" else "✓ Bulb OFF · $timeText"
-            feedback == FeedbackKind.SYNCED -> "✓ Synced $timeText"
-            else -> "Tap face ↻ · Right ear 💡"
+            s.syncFailed -> "Sync failed · Tap Chan ↻"
+            justTapped -> "✓ Synced $timeText"
+            else -> "Tap Chan · $timeText ↻"
         }
         val footerColor = when {
-            s.syncFailed || feedback == FeedbackKind.BULB_FAILED -> RED_OFFLINE
-            feedback == FeedbackKind.BULB_TOGGLED -> if (s.bulbOn) GOLD_BULB else GREEN_SYNCED
-            feedback == FeedbackKind.SYNCED -> GREEN_SYNCED
+            s.syncFailed -> RED_OFFLINE
+            justTapped -> GREEN_SYNCED
             else -> ICE_FOOTER
         }
-
-        val footerBox = LayoutElementBuilders.Box.Builder()
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(syncClick).build())
-            .addContent(
-                textEl(
-                    footerText,
-                    8.6f,
-                    footerColor,
-                    bold = feedback != FeedbackKind.NONE
-                )
-            )
-            .build()
 
         val col = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
@@ -279,7 +198,7 @@ class ChanTileService : TileService() {
             .addContent(vSpacer(3f))
             .addContent(textEl(infoLineText, 9.2f, infoLineColor, bold = s.tvActive))
             .addContent(vSpacer(3f))
-            .addContent(footerBox)
+            .addContent(textEl(footerText, 8.8f, footerColor, bold = justTapped))
 
         val root = LayoutElementBuilders.Box.Builder()
             .setWidth(DimensionBuilders.expand())
@@ -288,6 +207,7 @@ class ChanTileService : TileService() {
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setModifiers(
                 ModifiersBuilders.Modifiers.Builder()
+                    .setClickable(syncClick)
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
                             .setColor(ColorBuilders.argb(Color.parseColor(BG_OLED)))
