@@ -2,6 +2,7 @@ package com.sleepwatch.logger
 
 import android.content.Context
 import org.json.JSONObject
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -34,6 +35,7 @@ object TvChanClient {
 
     const val STATUS_URL = "https://tv.usdollar.win/api/status"
     const val SESSIONS_URL = "https://tv.usdollar.win/api/tv-sessions?limit=1"
+    const val CONTROL_URL = "https://tv.usdollar.win/api/control"
 
     fun getCached(ctx: Context): TvChanStatus {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -66,6 +68,27 @@ object TvChanClient {
             putLong(KEY_SYNCED_AT, s.syncedAtMs)
             apply()
         }
+    }
+
+    /**
+     * Reads the current live Bulb (Tapo B) state, toggles it via POST /api/control,
+     * then re-fetches confirmed live status from tv.usdollar.win.
+     * Returns Pair(latestStatus, toggleSucceeded).
+     */
+    fun toggleBulbAndRefresh(ctx: Context): Pair<TvChanStatus, Boolean> {
+        val current = fetchAndCache(ctx)
+        if (!current.ok || current.syncFailed) {
+            return Pair(current, false)
+        }
+        val desiredOn = !current.bulbOn
+        val payload = JSONObject().apply {
+            put("target", "tapo_b")
+            put("state", desiredOn)
+        }.toString()
+        val res = httpPostJson(CONTROL_URL, payload, connectTimeoutMs = 4000, readTimeoutMs = 7000)
+        val ok = res?.optBoolean("ok", false) == true
+        val refreshed = fetchAndCache(ctx)
+        return Pair(refreshed, ok)
     }
 
     fun fetchAndCache(ctx: Context, connectTimeoutMs: Int = 3500, readTimeoutMs: Int = 4500): TvChanStatus {
@@ -130,7 +153,6 @@ object TvChanClient {
     }
 
     private fun extractHHmm(ts: String): String {
-        // "2027-01-01 18:17:53" -> "18:17"
         val spaceIdx = ts.indexOf(' ')
         if (spaceIdx >= 0 && ts.length >= spaceIdx + 6) {
             return ts.substring(spaceIdx + 1, spaceIdx + 6)
@@ -161,6 +183,30 @@ object TvChanClient {
             if (conn.responseCode in 200..299) {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 JSONObject(body)
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun httpPostJson(urlStr: String, bodyStr: String, connectTimeoutMs: Int, readTimeoutMs: Int): JSONObject? {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        return try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(bodyStr) }
+            if (conn.responseCode in 200..299) {
+                val resp = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                JSONObject(resp)
             } else {
                 null
             }
