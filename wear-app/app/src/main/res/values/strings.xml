@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Sleep Logger</string>
-    <string name="tile_name">Hung</string>
+    <string name="tile_name">HungSleep</string>
     <string name="tile_description">24/7 Sleep &amp; Nap Logger</string>
 </resources>

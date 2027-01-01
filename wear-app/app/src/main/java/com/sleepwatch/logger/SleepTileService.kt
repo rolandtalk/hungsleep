@@ -94,7 +94,7 @@ class SleepTileService : TileService() {
             .addContent(
                 LayoutElementBuilders.Column.Builder()
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-                    .addContent(textEl("HUNG", 11.5f, "#2DD4BF", bold = true))
+                    .addContent(textEl("HungSleep", 12f, "#2DD4BF", bold = true))
                     .addContent(spacer(2f))
                     .addContent(textEl(statusText, 10.5f, statusColor, bold = true))
                     .addContent(spacer(6f))

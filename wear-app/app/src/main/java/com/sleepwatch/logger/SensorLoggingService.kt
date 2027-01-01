@@ -175,6 +175,7 @@ class SensorLoggingService : Service(), SensorEventListener {
         sensorHandler = Handler(sensorThread!!.looper)
         reconfigureSensors()
         scheduleNextSyncAlarm()
+        triggerSyncAsync(uploadRaw = SyncClient.isOnCharger(this))
         requestTileRefresh()
     }
 
