@@ -434,10 +434,52 @@ function renderReadiness(r) {
     : (m.pressure_score ?? m.dip_score);
   setTile("rfRec", dipPart, wakePart, recScore);
 
+  // 5. Health Connect Biometrics strip (HRV RMSSD, SpO2, Breathing, Skin Temp Δ)
+  const bio = r.biometrics || {};
+  const setHc = (id, text, cls = "") => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = `hc-v ${cls}`.trim();
+  };
+  if (bio.hrv_rmssd_ms != null) {
+    const deltaPart = bio.hrv_delta_pct != null
+      ? ` (${bio.hrv_delta_pct >= 0 ? "+" : ""}${bio.hrv_delta_pct.toFixed(0)}%)`
+      : "";
+    const hrvCls = bio.hrv_delta_pct != null
+      ? (bio.hrv_delta_pct <= -15 ? "alert" : bio.hrv_delta_pct <= -6 ? "warn" : "ok")
+      : "ok";
+    setHc("hcHrvVal", `${Math.round(bio.hrv_rmssd_ms)} ms${deltaPart}`, hrvCls);
+  } else {
+    setHc("hcHrvVal", "--");
+  }
+  if (bio.spo2_pct != null) {
+    setHc("hcSpo2Val", `${bio.spo2_pct.toFixed(0)}%`, bio.spo2_pct < 94 ? "alert" : "ok");
+  } else {
+    setHc("hcSpo2Val", "--");
+  }
+  if (bio.respiratory_rate != null) {
+    setHc("hcBrVal", `${bio.respiratory_rate.toFixed(1)}/m`, "ok");
+  } else {
+    setHc("hcBrVal", "--");
+  }
+  if (bio.skin_temp_delta_c != null) {
+    const tSign = bio.skin_temp_delta_c >= 0 ? "+" : "";
+    const tCls = bio.skin_temp_delta_c >= 0.5 ? "alert" : Math.abs(bio.skin_temp_delta_c) >= 0.3 ? "warn" : "ok";
+    setHc("hcTempVal", `${tSign}${bio.skin_temp_delta_c.toFixed(1)}°C`, tCls);
+  } else {
+    setHc("hcTempVal", "--");
+  }
+
   if (noteEl) {
-    noteEl.textContent = r.hrv_available
-      ? "Active sensors: HR + 3-axis ENMO motion + Beat-to-beat HRV."
-      : "Active sensors: HR + 3-axis ENMO motion · Raw beat-to-beat HRV (TYPE_HEART_BEAT) is locked on Pixel Watch 3.";
+    if (bio.hc_connected && bio.hc_last_sync_ms > 0) {
+      const devLabel = bio.hc_device_model ? ` (${bio.hc_device_model})` : "";
+      noteEl.innerHTML =
+        `Health Connect active${devLabel} &middot; synced ${fmtTime24(bio.hc_last_sync_ms)} &middot; <a href="/download/hungsleep-sync.apk">Sync APK</a>`;
+    } else {
+      noteEl.innerHTML =
+        `Active sensors: HR + ENMO motion &middot; <a href="/download/hungsleep-sync.apk">Download HungSleep Sync APK</a> on phone for auto Health Connect HRV / SpO2 / Temp.`;
+    }
   }
 }
 

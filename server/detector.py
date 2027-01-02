@@ -594,19 +594,27 @@ def compute_fatigue_readiness(
     awake_hr_baseline: Optional[float],
     goal_min: float = 420.0,
     hrv_available: bool = False,
+    biometrics: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Estimate physiological Readiness (0..100) and Fatigue level from continuous Pixel Watch 3
-    sensor data (HR + 3-axis ENMO actigraphy + sleep architecture + optional HRV):
+    sensor data (HR + 3-axis ENMO actigraphy + sleep architecture) plus Health Connect biometrics
+    (overnight HRV RMSSD vs personal baseline, SpO2, Respiratory Rate, Skin Temp Δ):
 
-      1. Sleep Sufficiency vs daily goal (35%)
-      2. Sleep Continuity / fragmentation (20%)
-      3. Quiet-Awake HR Drift above personal baseline (25%)
-      4. Overnight HR Dip % / autonomic recovery (10%)
-      5. Continuous Wake Stretch & Daytime Motion Load (10%)
+      1. Sleep Sufficiency vs daily goal
+      2. Sleep Continuity / fragmentation
+      3. Quiet-Awake HR Drift above personal baseline
+      4. Overnight HR Dip % / autonomic recovery
+      5. Continuous Wake Stretch & Daytime Motion Load
+      6. Health Connect HRV RMSSD vs 14d baseline (+ Skin Temp Δ / SpO2 flags) when synced
     """
+    bio = biometrics or {}
     on_body = [e for e in scored_epochs if e.get("on_body", True)]
-    if not on_body and not active_bouts:
+    has_hc_data = any(
+        bio.get(k) is not None
+        for k in ("hrv_rmssd_ms", "spo2_pct", "respiratory_rate", "skin_temp_delta_c", "resting_hr")
+    )
+    if not on_body and not active_bouts and not has_hc_data:
         return {
             "available": False,
             "readiness_score": None,
@@ -615,6 +623,7 @@ def compute_fatigue_readiness(
             "label": "No Data",
             "summary": "Wear your Pixel Watch 3 to measure sleep debt, quiet HR drift, and fatigue.",
             "hrv_available": hrv_available,
+            "biometrics": bio,
             "drivers": [],
             "metrics": {},
         }
@@ -644,7 +653,6 @@ def compute_fatigue_readiness(
         continuity_score = _clamp(block_pts - frag_penalty, 15.0, 100.0)
 
     # --- 3. Quiet-Awake HR Drift (0..100) ---
-    # Compare recent 2.5h quiet-awake HR (enmo <= 15mg) against personal quiet-awake baseline (20th pct)
     awake_eps = [
         e for e in on_body
         if e.get("stage", "awake") == "awake" and e.get("hr_mean") is not None
@@ -670,7 +678,6 @@ def compute_fatigue_readiness(
             for e in awake_eps
             if int(e["ts_start_ms"]) >= win_start and float(e.get("enmo_mg", 999.0)) <= 15.0
         ]
-        # Fallback to slightly broader stillness (<= 22mg) if user was mildly active recently
         if len(recent_quiet) < 4:
             recent_quiet = [
                 float(e["hr_mean"])
@@ -681,7 +688,6 @@ def compute_fatigue_readiness(
             recent_quiet_hr = round(sum(recent_quiet) / len(recent_quiet), 1)
             if quiet_baseline_hr is not None:
                 hr_drift_bpm = round(recent_quiet_hr - quiet_baseline_hr, 1)
-                # <= +1 bpm = 100; +6 bpm = ~60; +12 bpm = ~15
                 if hr_drift_bpm <= 1.0:
                     hr_drift_score = 100.0
                 else:
@@ -702,7 +708,6 @@ def compute_fatigue_readiness(
     dip_score: Optional[float] = None
     if avg_sleep_hr is not None and awake_hr_baseline is not None and awake_hr_baseline > 0:
         hr_dip_pct = round(((awake_hr_baseline - avg_sleep_hr) / awake_hr_baseline) * 100.0, 1)
-        # Healthy dip >= 15% -> 100; 10% -> 72; 5% -> 40; <= 0% -> 15
         dip_score = _clamp(15.0 + (hr_dip_pct / 15.0) * 85.0, 15.0, 100.0)
 
     # --- 5. Continuous Wake Stretch & Daytime Motion Load (0..100) ---
@@ -722,27 +727,54 @@ def compute_fatigue_readiness(
     elif hours_awake <= 4.0:
         pressure_score = 96.0
     elif hours_awake <= 10.0:
-        pressure_score = 96.0 - (hours_awake - 4.0) * 5.0  # 66 at 10h
+        pressure_score = 96.0 - (hours_awake - 4.0) * 5.0
     else:
         pressure_score = _clamp(66.0 - (hours_awake - 10.0) * 7.5, 15.0, 66.0)
-    # High cumulative daytime movement adds mild physical load penalty
     if mean_awake_enmo > 28.0:
         pressure_score = _clamp(pressure_score - min(15.0, (mean_awake_enmo - 28.0) * 0.6), 12.0, 100.0)
 
-    # --- Weighted Combine (re-normalizing if an optional signal is missing) ---
+    # --- 6. Health Connect HRV RMSSD + Biometrics (when available) ---
+    hrv_rmssd = bio.get("hrv_rmssd_ms")
+    hrv_base = bio.get("hrv_baseline_ms")
+    hrv_delta_pct: Optional[float] = None
+    hrv_score: Optional[float] = None
+    if hrv_rmssd is not None:
+        hrv_f = float(hrv_rmssd)
+        if hrv_base is not None and float(hrv_base) > 0:
+            hrv_delta_pct = round(((hrv_f - float(hrv_base)) / float(hrv_base)) * 100.0, 1)
+            # At baseline (0%): 82 pts; +15%: 100 pts; -15%: 52 pts; -30%: 22 pts
+            hrv_score = _clamp(82.0 + hrv_delta_pct * 2.0, 15.0, 100.0)
+        else:
+            # First day without multi-day baseline: gentle population heuristic (20ms -> 40, 45ms -> 82, 65ms -> 96)
+            hrv_score = _clamp(20.0 + hrv_f * 1.3, 20.0, 96.0)
+
+    skin_temp_delta = bio.get("skin_temp_delta_c")
+    spo2_pct = bio.get("spo2_pct")
+    resp_rate = bio.get("respiratory_rate")
+
+    # --- Weighted Combine ---
     components: List[Tuple[float, float]] = [
-        (0.35, sleep_score),
-        (0.20, continuity_score),
+        (0.30 if hrv_score is not None else 0.35, sleep_score),
+        (0.15 if hrv_score is not None else 0.20, continuity_score),
         (0.10, pressure_score),
     ]
     if hr_drift_score is not None:
-        components.append((0.25, hr_drift_score))
+        components.append((0.20 if hrv_score is not None else 0.25, hr_drift_score))
     if dip_score is not None:
-        components.append((0.10, dip_score))
+        components.append((0.05 if hrv_score is not None else 0.10, dip_score))
+    if hrv_score is not None:
+        components.append((0.20, hrv_score))
 
     total_w = sum(w for w, _ in components)
-    readiness = round(sum(w * s for w, s in components) / max(0.01, total_w))
-    readiness = int(_clamp(readiness, 5, 100))
+    readiness_f = sum(w * s for w, s in components) / max(0.01, total_w)
+
+    # Extra physiological stress penalties for elevated skin temp or low SpO2
+    if skin_temp_delta is not None and float(skin_temp_delta) >= 0.5:
+        readiness_f -= min(14.0, (float(skin_temp_delta) - 0.3) * 12.0)
+    if spo2_pct is not None and float(spo2_pct) < 94.0:
+        readiness_f -= min(12.0, (94.0 - float(spo2_pct)) * 4.0)
+
+    readiness = int(_clamp(round(readiness_f), 5, 100))
     fatigue = 100 - readiness
 
     if readiness >= 80:
@@ -756,6 +788,8 @@ def compute_fatigue_readiness(
 
     # --- Human-readable top drivers ---
     drivers: List[str] = []
+    if hrv_delta_pct is not None and hrv_delta_pct <= -12.0:
+        drivers.append(f"HRV dropped {hrv_delta_pct:.0f}% below baseline ({hrv_rmssd:.0f} ms)")
     if deficit_min <= -30:
         drivers.append(f"{int(round(abs(deficit_min)))}m below {int(round(goal_min // 60))}h sleep goal")
     if total_rest_min > 0 and longest_bout_min < 180:
@@ -763,6 +797,10 @@ def compute_fatigue_readiness(
         drivers.append(f"fragmented sleep (longest block {h}h {m:02d}m)")
     if hr_drift_bpm is not None and hr_drift_bpm >= 4.0:
         drivers.append(f"quiet HR elevated +{hr_drift_bpm:.1f} bpm above baseline")
+    if skin_temp_delta is not None and float(skin_temp_delta) >= 0.5:
+        drivers.append(f"skin temp elevated +{float(skin_temp_delta):.1f}°C")
+    if spo2_pct is not None and float(spo2_pct) < 94.0:
+        drivers.append(f"low SpO2 ({float(spo2_pct):.1f}%)")
     if hr_dip_pct is not None and hr_dip_pct < 8.0:
         drivers.append(f"shallow sleep HR dip ({hr_dip_pct:.1f}%)")
     if hours_awake is not None and hours_awake >= 7.0:
@@ -782,7 +820,20 @@ def compute_fatigue_readiness(
         "level": level,
         "label": label,
         "summary": summary,
-        "hrv_available": hrv_available,
+        "hrv_available": hrv_available or (hrv_rmssd is not None),
+        "biometrics": {
+            "hrv_rmssd_ms": round(float(hrv_rmssd), 1) if hrv_rmssd is not None else None,
+            "hrv_baseline_ms": round(float(hrv_base), 1) if hrv_base is not None else None,
+            "hrv_delta_pct": hrv_delta_pct,
+            "hrv_samples": int(bio.get("hrv_samples", 0)),
+            "spo2_pct": round(float(spo2_pct), 1) if spo2_pct is not None else None,
+            "respiratory_rate": round(float(resp_rate), 1) if resp_rate is not None else None,
+            "skin_temp_delta_c": round(float(skin_temp_delta), 2) if skin_temp_delta is not None else None,
+            "resting_hr": round(float(bio["resting_hr"]), 1) if bio.get("resting_hr") is not None else None,
+            "hc_connected": bool(bio.get("hc_connected", False)),
+            "hc_last_sync_ms": int(bio.get("hc_last_sync_ms", 0)),
+            "hc_device_model": str(bio.get("hc_device_model", "")),
+        },
         "drivers": drivers,
         "metrics": {
             "sleep_score": round(sleep_score),
@@ -802,5 +853,6 @@ def compute_fatigue_readiness(
             "pressure_score": round(pressure_score),
             "hours_awake": hours_awake,
             "mean_awake_enmo_mg": mean_awake_enmo,
+            "hrv_score": round(hrv_score) if hrv_score is not None else None,
         },
     }

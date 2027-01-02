@@ -10,7 +10,7 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body>
   <div class="shell">
@@ -143,8 +143,27 @@
             </div>
           </div>
 
+          <div id="hcBioStrip" class="hc-bio-strip">
+            <div class="hc-chip">
+              <span class="hc-k">HRV (RMSSD)</span>
+              <strong id="hcHrvVal" class="hc-v">--</strong>
+            </div>
+            <div class="hc-chip">
+              <span class="hc-k">SpO2</span>
+              <strong id="hcSpo2Val" class="hc-v">--</strong>
+            </div>
+            <div class="hc-chip">
+              <span class="hc-k">Breathing</span>
+              <strong id="hcBrVal" class="hc-v">--</strong>
+            </div>
+            <div class="hc-chip">
+              <span class="hc-k">Skin Temp &Delta;</span>
+              <strong id="hcTempVal" class="hc-v">--</strong>
+            </div>
+          </div>
+
           <div id="readinessSensorNote" class="rf-note">
-            Active sensors: HR + 3-axis ENMO motion &middot; Raw beat-to-beat HRV is locked by Pixel Watch 3 system permissions.
+            Active sensors: HR + 3-axis ENMO motion &middot; <a href="/download/hungsleep-sync.apk">Download HungSleep Sync APK</a> on Android phone for automatic Health Connect HRV / SpO2 / Temp.
           </div>
         </section>
 
@@ -405,6 +424,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=12"></script>
+  <script src="/static/app.js?v=13"></script>
 </body>
 </html>

@@ -81,6 +81,18 @@ class LightsOffPayload(BaseModel):
     ts_ms: Optional[int] = None
 
 
+class HealthConnectRecordItem(BaseModel):
+    ts_ms: int
+    metric: str  # 'hrv_rmssd_ms' | 'spo2_pct' | 'respiratory_rate' | 'skin_temp_delta_c' | 'resting_hr'
+    value: float
+    source: str = ""
+
+
+class HealthConnectSyncPayload(BaseModel):
+    device_model: str = "Android Phone"
+    records: List[HealthConnectRecordItem] = []
+
+
 def day_bounds_ms(date_str: str, night_hour: int = 0) -> tuple[int, int]:
     """
     AutoSleep-style 'Night Hour' attribution boundary:
@@ -324,6 +336,81 @@ def record_lights_off_api(payload: LightsOffPayload) -> Dict[str, Any]:
     return {"ok": True, "id": event_id, "ts_ms": ts}
 
 
+VALID_HC_METRICS = {
+    "hrv_rmssd_ms",
+    "spo2_pct",
+    "respiratory_rate",
+    "skin_temp_delta_c",
+    "resting_hr",
+}
+
+
+@app.post("/api/health-connect/sync")
+def sync_health_connect(payload: HealthConnectSyncPayload) -> Dict[str, Any]:
+    cleaned = [
+        r.model_dump()
+        for r in payload.records
+        if r.metric in VALID_HC_METRICS and math.isfinite(r.value)
+    ]
+    res = db.upsert_hc_biometrics(cleaned, device_model=payload.device_model)
+    return {"ok": True, **res}
+
+
+@app.get("/api/health-connect/status")
+def health_connect_status() -> Dict[str, Any]:
+    return db.get_hc_sync_status()
+
+
+def _enrich_and_summarize_hc_biometrics(
+    epochs: List[Dict[str, Any]],
+    start_ms: int,
+    end_ms: int,
+) -> Dict[str, Any]:
+    """
+    Pull Health Connect biometrics for [start_ms, end_ms] + 14-day HRV baseline,
+    and attach matching HRV RMSSD points onto epochs (±5 min) so the 4-stage HRV stager activates.
+    """
+    day_rows = db.get_hc_biometrics_range(start_ms, end_ms)
+    base_rows = db.get_hc_biometrics_range(start_ms - 14 * 86_400_000, start_ms)
+    hc_status = db.get_hc_sync_status()
+
+    hrv_pts = [(int(r["ts_ms"]), float(r["value"])) for r in day_rows if r["metric"] == "hrv_rmssd_ms"]
+    if hrv_pts and epochs:
+        # Two-pointer match within ±5 minutes (300_000 ms)
+        j = 0
+        for ep in epochs:
+            if ep.get("hrv_rmssd_ms") is not None:
+                continue
+            ep_ts = int(ep["ts_start_ms"])
+            while j + 1 < len(hrv_pts) and abs(hrv_pts[j + 1][0] - ep_ts) <= abs(hrv_pts[j][0] - ep_ts):
+                j += 1
+            if abs(hrv_pts[j][0] - ep_ts) <= 300_000:
+                ep["hrv_rmssd_ms"] = hrv_pts[j][1]
+
+    def _mean(metric: str) -> Optional[float]:
+        vals = [float(r["value"]) for r in day_rows if r["metric"] == metric]
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+    base_hrvs = [float(r["value"]) for r in base_rows if r["metric"] == "hrv_rmssd_ms"]
+    hrv_baseline: Optional[float] = None
+    if len(base_hrvs) >= 3:
+        s_vals = sorted(base_hrvs)
+        hrv_baseline = round(s_vals[len(s_vals) // 2], 1)
+
+    return {
+        "hrv_rmssd_ms": _mean("hrv_rmssd_ms"),
+        "hrv_baseline_ms": hrv_baseline,
+        "hrv_samples": len(hrv_pts),
+        "spo2_pct": _mean("spo2_pct"),
+        "respiratory_rate": _mean("respiratory_rate"),
+        "skin_temp_delta_c": _mean("skin_temp_delta_c"),
+        "resting_hr": _mean("resting_hr"),
+        "hc_connected": bool(hc_status.get("connected", False)),
+        "hc_last_sync_ms": int(hc_status.get("last_sync_ms", 0)),
+        "hc_device_model": str(hc_status.get("device_model", "")),
+    }
+
+
 def compute_onset_latency_min(lights_off_list: List[int], bouts: List[Dict[str, Any]]) -> Optional[float]:
     """Match the most recent Lights Off timestamp preceding a sleep/nap bout within 2 hours."""
     active = [b for b in bouts if b["status"] != "rejected"]
@@ -351,6 +438,7 @@ def get_day(
 
     start_ms, end_ms = day_bounds_ms(date, nh)
     epochs = db.get_epochs_range(start_ms, end_ms)
+    hc_bio = _enrich_and_summarize_hc_biometrics(epochs, start_ms, end_ms)
     cfg = DetectorConfig(
         min_nap_minutes=eff_min_nap,
         enmo_threshold_mg=eff_enmo,
@@ -374,6 +462,7 @@ def get_day(
         awake_hr_baseline=result["awake_hr_baseline"],
         goal_min=float(saved.get("sleep_goal_min", 420.0)),
         hrv_available=bool(result.get("stages", {}).get("hrv_available", False)),
+        biometrics=hc_bio,
     )
 
     return {
@@ -692,6 +781,18 @@ def favicon_ico() -> FileResponse:
 @app.get("/apple-touch-icon.png", include_in_schema=False)
 def apple_touch_icon() -> FileResponse:
     return FileResponse(STATIC_DIR / "apple-touch-icon.png", media_type="image/png")
+
+
+@app.get("/download/hungsleep-sync.apk", include_in_schema=False)
+def download_phone_sync_apk() -> FileResponse:
+    apk_path = STATIC_DIR / "downloads" / "HungSleepSync.apk"
+    if not apk_path.exists():
+        raise HTTPException(404, "HungSleepSync.apk not built yet")
+    return FileResponse(
+        apk_path,
+        filename="HungSleepSync.apk",
+        media_type="application/vnd.android.package-archive",
+    )
 
 
 @app.get("/", response_class=HTMLResponse)

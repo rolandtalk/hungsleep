@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.HungSleepSync" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#03060A</item>
+        <item name="android:statusBarColor">#03060A</item>
+        <item name="android:navigationBarColor">#03060A</item>
+        <item name="colorPrimary">#2DD4BF</item>
+        <item name="colorAccent">#2DD4BF</item>
+    </style>
+</resources>

@@ -84,6 +84,23 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 ts_ms INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS hc_biometrics (
+                ts_ms INTEGER NOT NULL,
+                metric TEXT NOT NULL,   -- 'hrv_rmssd_ms' | 'spo2_pct' | 'respiratory_rate' | 'skin_temp_delta_c' | 'resting_hr'
+                value REAL NOT NULL,
+                source TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (ts_ms, metric)
+            );
+            CREATE INDEX IF NOT EXISTS idx_hc_bio_metric_ts ON hc_biometrics(metric, ts_ms);
+
+            CREATE TABLE IF NOT EXISTS hc_sync_status (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                device_model TEXT NOT NULL DEFAULT '',
+                last_sync_ms INTEGER NOT NULL DEFAULT 0,
+                hrv_count INTEGER NOT NULL DEFAULT 0,
+                total_records INTEGER NOT NULL DEFAULT 0
+            );
             """
         )
         # Safe additive migration for existing journal tables
@@ -382,3 +399,77 @@ def clear_demo_data() -> int:
         cur = conn.execute("DELETE FROM epochs WHERE is_demo = 1")
         conn.execute("DELETE FROM devices WHERE device_id = 'Pixel_Watch_3_demo'")
         return cur.rowcount
+
+
+def upsert_hc_biometrics(
+    records: List[Dict[str, Any]],
+    device_model: str = "Android Phone",
+) -> Dict[str, Any]:
+    import time
+
+    now_ms = int(time.time() * 1000)
+    saved_counts: Dict[str, int] = {}
+    with get_conn() as conn:
+        for rec in records:
+            metric = str(rec["metric"])
+            ts_ms = int(rec["ts_ms"])
+            val = float(rec["value"])
+            src = str(rec.get("source") or "")
+            conn.execute(
+                """
+                INSERT INTO hc_biometrics (ts_ms, metric, value, source)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(ts_ms, metric) DO UPDATE SET
+                    value=excluded.value,
+                    source=excluded.source
+                """,
+                (ts_ms, metric, val, src),
+            )
+            saved_counts[metric] = saved_counts.get(metric, 0) + 1
+
+        total_hrv = int(
+            conn.execute("SELECT COUNT(*) FROM hc_biometrics WHERE metric = 'hrv_rmssd_ms'").fetchone()[0]
+        )
+        total_all = int(conn.execute("SELECT COUNT(*) FROM hc_biometrics").fetchone()[0])
+        conn.execute(
+            """
+            INSERT INTO hc_sync_status (id, device_model, last_sync_ms, hrv_count, total_records)
+            VALUES (1, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                device_model=excluded.device_model,
+                last_sync_ms=excluded.last_sync_ms,
+                hrv_count=excluded.hrv_count,
+                total_records=excluded.total_records
+            """,
+            (device_model, now_ms, total_hrv, total_all),
+        )
+    return {
+        "saved_counts": saved_counts,
+        "total_hrv": total_hrv,
+        "total_records": total_all,
+        "last_sync_ms": now_ms,
+    }
+
+
+def get_hc_biometrics_range(start_ms: int, end_ms: int) -> List[Dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT ts_ms, metric, value, source
+            FROM hc_biometrics
+            WHERE ts_ms >= ? AND ts_ms < ?
+            ORDER BY ts_ms ASC
+            """,
+            (start_ms, end_ms),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_hc_sync_status() -> Dict[str, Any]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM hc_sync_status WHERE id = 1").fetchone()
+    if not row:
+        return {"connected": False, "device_model": "", "last_sync_ms": 0, "hrv_count": 0, "total_records": 0}
+    d = dict(row)
+    d["connected"] = bool(d.get("last_sync_ms", 0) > 0)
+    return d

@@ -10,6 +10,12 @@ wear-app/local.properties
 wear-app/app/build/
 wear-app/build/
 wear-app/.idea/
+phone-sync-app/.gradle/
+phone-sync-app/local.properties
+phone-sync-app/app/build/
+phone-sync-app/build/
+phone-sync-app/.idea/
+server/static/downloads/*.apk
 *.iml
 
 # macOS

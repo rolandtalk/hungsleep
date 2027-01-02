@@ -261,5 +261,29 @@ class TestSleepNapDetector(unittest.TestCase):
         self.assertGreaterEqual(res_fresh["readiness_score"], 85)
         self.assertEqual(res_fresh["level"], "fresh")
 
+        # 3) Health Connect HRV drop (-25% vs baseline) + Skin Temp +0.7°C lowers readiness & shows biometrics
+        res_hc = compute_fatigue_readiness(
+            rested_epochs,
+            rested_bouts,
+            awake_hr_baseline=75.0,
+            goal_min=420.0,
+            biometrics={
+                "hrv_rmssd_ms": 30.0,
+                "hrv_baseline_ms": 42.0,
+                "hrv_samples": 12,
+                "spo2_pct": 97.0,
+                "respiratory_rate": 15.2,
+                "skin_temp_delta_c": 0.7,
+                "hc_connected": True,
+                "hc_last_sync_ms": 1_800_000_000_000,
+                "hc_device_model": "Samsung Galaxy",
+            },
+        )
+        self.assertTrue(res_hc["hrv_available"])
+        self.assertLess(res_hc["readiness_score"], res_fresh["readiness_score"])
+        self.assertEqual(res_hc["biometrics"]["hrv_rmssd_ms"], 30.0)
+        self.assertTrue(any("HRV dropped" in d for d in res_hc["drivers"]))
+        self.assertTrue(any("skin temp" in d for d in res_hc["drivers"]))
+
 if __name__ == "__main__":
     unittest.main()
