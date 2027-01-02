@@ -44,9 +44,8 @@ class SleepTileService : TileService() {
             local.hrAvg != null -> String.format(Locale.US, "%.0f", local.hrAvg)
             else -> "--"
         }
-        val minHrTag = rest.minSleepHr?.let { String.format(Locale.US, "min %.0f", it) } ?: ""
 
-        val totalText = "Rest ${fmtDur(rest.totalRestMin)}"
+        val restDurText = fmtDur(rest.totalRestMin)
         val sleepText = "Sleep ${fmtDur(rest.mainSleepMin)}"
         val napsText = if (rest.napCount > 0) {
             "Naps ${fmtDur(rest.napMin)} (${rest.napCount})"
@@ -82,26 +81,54 @@ class SleepTileService : TileService() {
             .addContent(textEl(napsText, 11.5f, "#2DD4BF", bold = true))
             .build()
 
+        val restPill = LayoutElementBuilders.Box.Builder()
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .setModifiers(
+                ModifiersBuilders.Modifiers.Builder()
+                    .setBackground(
+                        ModifiersBuilders.Background.Builder()
+                            .setColor(ColorBuilders.argb(Color.parseColor("#EA580C")))
+                            .setCorner(
+                                ModifiersBuilders.Corner.Builder()
+                                    .setRadius(DimensionBuilders.dp(12f))
+                                    .build()
+                            )
+                            .build()
+                    )
+                    .setPadding(
+                        ModifiersBuilders.Padding.Builder()
+                            .setStart(DimensionBuilders.dp(12f))
+                            .setEnd(DimensionBuilders.dp(12f))
+                            .setTop(DimensionBuilders.dp(4f))
+                            .setBottom(DimensionBuilders.dp(4f))
+                            .build()
+                    )
+                    .build()
+            )
+            .addContent(
+                LayoutElementBuilders.Row.Builder()
+                    .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+                    .addContent(textEl("Rest ", 17f, "#FFFFFF", bold = true))
+                    .addContent(textEl(restDurText, 22f, "#FFFFFF", bold = true))
+                    .build()
+            )
+            .build()
+
         val colBuilder = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .addContent(textEl("HungSleep", 11.5f, "#2DD4BF", bold = true))
             .addContent(spacer(2f))
             .addContent(textEl(statusText, 10f, statusColor, bold = true))
-            .addContent(spacer(5f))
-            // Hero: Heart Logo + HR (largest element)
+            .addContent(spacer(4f))
+            // Hero: Heart Logo + HR
             .addContent(hrRow)
-
-        if (minHrTag.isNotEmpty()) {
-            colBuilder.addContent(textEl("sleep $minHrTag bpm", 10f, "#7B93B2", bold = false))
-        }
-
-        colBuilder
-            .addContent(spacer(6f))
-            // Sleep & Naps directly underneath HR
-            .addContent(textEl(totalText, 15.5f, "#2CD456", bold = true))
-            .addContent(spacer(2f))
+            .addContent(spacer(5f))
+            // Enlarged Rest pill (white on orange)
+            .addContent(restPill)
+            .addContent(spacer(4f))
             .addContent(sleepNapRow)
-            .addContent(spacer(8f))
+            .addContent(spacer(6f))
             // Open Logger pill
             .addContent(
                 LayoutElementBuilders.Box.Builder()
