@@ -670,6 +670,37 @@ def compute_fatigue_readiness(
     recent_quiet_hr: Optional[float] = None
     hr_drift_bpm: Optional[float] = None
     hr_drift_score: Optional[float] = None
+    drift_series: List[Dict[str, Any]] = []
+    peak_hr_drift_bpm: Optional[float] = None
+    peak_hr_drift_ts_ms: Optional[int] = None
+
+    if awake_eps and quiet_baseline_hr is not None:
+        # Build 30-minute rolling/bucketed quiet-awake HR drift curve across the entire 24h day
+        bucket_ms = 30 * 60 * 1000
+        buckets: Dict[int, List[float]] = {}
+        for e in awake_eps:
+            if float(e.get("enmo_mg", 999.0)) <= 22.0:
+                ts = int(e["ts_start_ms"])
+                b_key = (ts // bucket_ms) * bucket_ms
+                buckets.setdefault(b_key, []).append(float(e["hr_mean"]))
+        for b_ts in sorted(buckets.keys()):
+            vals = buckets[b_ts]
+            if len(vals) < 2:
+                continue
+            q_hr = round(sum(vals) / len(vals), 1)
+            d_bpm = round(q_hr - quiet_baseline_hr, 1)
+            drift_series.append(
+                {
+                    "ts_ms": b_ts + bucket_ms // 2,
+                    "quiet_hr": q_hr,
+                    "drift_bpm": d_bpm,
+                    "samples": len(vals),
+                }
+            )
+            if peak_hr_drift_bpm is None or d_bpm > peak_hr_drift_bpm:
+                peak_hr_drift_bpm = d_bpm
+                peak_hr_drift_ts_ms = b_ts + bucket_ms // 2
+
     if awake_eps:
         last_ts = int(on_body[-1]["ts_start_ms"])
         win_start = last_ts - int(2.5 * 3600 * 1000)
@@ -826,6 +857,8 @@ def compute_fatigue_readiness(
             "hrv_baseline_ms": round(float(hrv_base), 1) if hrv_base is not None else None,
             "hrv_delta_pct": hrv_delta_pct,
             "hrv_samples": int(bio.get("hrv_samples", 0)),
+            "hrv_series_day": bio.get("hrv_series_day", []),
+            "hrv_series_14d": bio.get("hrv_series_14d", []),
             "spo2_pct": round(float(spo2_pct), 1) if spo2_pct is not None else None,
             "respiratory_rate": round(float(resp_rate), 1) if resp_rate is not None else None,
             "skin_temp_delta_c": round(float(skin_temp_delta), 2) if skin_temp_delta is not None else None,
@@ -835,6 +868,7 @@ def compute_fatigue_readiness(
             "hc_device_model": str(bio.get("hc_device_model", "")),
         },
         "drivers": drivers,
+        "drift_series": drift_series,
         "metrics": {
             "sleep_score": round(sleep_score),
             "total_rest_min": round(total_rest_min, 1),
@@ -847,6 +881,8 @@ def compute_fatigue_readiness(
             "recent_quiet_hr": recent_quiet_hr,
             "quiet_baseline_hr": quiet_baseline_hr,
             "hr_drift_bpm": hr_drift_bpm,
+            "peak_hr_drift_bpm": peak_hr_drift_bpm,
+            "peak_hr_drift_ts_ms": peak_hr_drift_ts_ms,
             "dip_score": round(dip_score) if dip_score is not None else None,
             "hr_dip_pct": hr_dip_pct,
             "avg_sleep_hr": avg_sleep_hr,

@@ -10,7 +10,7 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
 </head>
 <body>
   <div class="shell">
@@ -124,9 +124,9 @@
               <div id="rfContSub" class="rf-sub">--</div>
             </div>
 
-            <div class="rf-tile" id="rfDriftTile">
+            <div class="rf-tile rf-clickable" id="rfDriftTile" role="button" tabindex="0" title="Tap to view 24h Quiet HR Drift curve">
               <div class="rf-top">
-                <span class="rf-k">Quiet HR Drift</span>
+                <span class="rf-k">Quiet HR Drift <i class="tap-caret">&#9662;</i></span>
                 <strong id="rfDriftVal" class="rf-v">--</strong>
               </div>
               <div class="rf-bar"><i id="rfDriftBar"></i></div>
@@ -149,9 +149,9 @@
           </div>
 
           <div id="hcBioStrip" class="hc-bio-strip">
-            <div class="hc-chip hc-hrv-wide" id="hcHrvChip">
+            <div class="hc-chip hc-hrv-wide rf-clickable" id="hcHrvChip" role="button" tabindex="0" title="Tap to view HRV curve &amp; records">
               <div class="hc-hrv-head">
-                <span class="hc-k">Overnight HRV (RMSSD)</span>
+                <span class="hc-k">Overnight HRV (RMSSD) <i class="tap-caret">&#9662;</i></span>
                 <strong id="hcHrvVal" class="hc-v">--</strong>
               </div>
               <div class="inline-crit">
@@ -172,6 +172,26 @@
               <span class="hc-k">Skin Temp &Delta;</span>
               <strong id="hcTempVal" class="hc-v">--</strong>
             </div>
+          </div>
+
+          <!-- Interactive tap-to-open Curve Sub-Panel (Quiet HR Drift 24h & HRV Trend) -->
+          <div id="rfCurveDrawer" class="rf-curve-drawer hidden">
+            <div class="rf-curve-head">
+              <div>
+                <div id="rfCurveTitle" class="rf-curve-title">Quiet HR Drift · 24h Curve</div>
+                <div id="rfCurveSub" class="rf-curve-sub">Tap any point for exact reading</div>
+              </div>
+              <div class="rf-curve-actions">
+                <button type="button" id="btnCurveDrift" class="curve-tab active">HR Drift</button>
+                <button type="button" id="btnCurveHrv" class="curve-tab">HRV</button>
+                <button type="button" id="btnCloseCurve" class="curve-close" aria-label="Close curve">&#10005;</button>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="rfCurveCanvas" width="640" height="175"></canvas>
+              <div id="rfCurveTooltip" class="tooltip hidden"></div>
+            </div>
+            <div id="rfCurveMeta" class="rf-curve-meta"></div>
           </div>
 
           <div id="readinessSensorNote" class="rf-note">
@@ -438,6 +458,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/app.js?v=17"></script>
 </body>
 </html>

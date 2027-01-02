@@ -1333,6 +1333,119 @@ h2 {
 }
 .crit-pill.r .crit-dot { background: #ff5e6c; }
 
+.rf-clickable {
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rf-clickable:hover {
+  filter: brightness(1.08);
+}
+
+.rf-clickable.curve-open {
+  box-shadow: 0 0 0 1.5px rgba(45, 212, 191, 0.72);
+}
+
+.tap-caret {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.75;
+  margin-left: 2px;
+}
+
+/* Interactive Curve Sub-Panel */
+.rf-curve-drawer {
+  margin-top: 10px;
+  background: #070b11;
+  border: 1px solid #223247;
+  border-radius: 12px;
+  padding: 10px 11px 11px;
+}
+
+.rf-curve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.rf-curve-title {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--text);
+}
+
+.rf-curve-sub {
+  font-size: 10.5px;
+  color: #7e94ae;
+  margin-top: 1px;
+}
+
+.rf-curve-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.curve-tab {
+  background: #0f1723;
+  color: #93a7bf;
+  border: 1px solid #1e2d40;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.curve-tab.active {
+  background: rgba(45, 212, 191, 0.18);
+  border-color: rgba(45, 212, 191, 0.5);
+  color: #84f2e6;
+}
+
+.curve-close {
+  background: transparent;
+  color: #8293a8;
+  border: 1px solid #1e2d40;
+  border-radius: 8px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.curve-close:hover {
+  color: var(--text);
+  background: #141e2c;
+}
+
+#rfCurveCanvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #04070c;
+  border-radius: 9px;
+}
+
+.rf-curve-meta {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.8px;
+  color: #9cb3cc;
+}
+
+.rf-curve-pill {
+  background: #0e1622;
+  border: 1px solid #1d2b3e;
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
 .hc-k {
   display: block;
   font-size: 9.5px;

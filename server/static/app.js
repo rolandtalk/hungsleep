@@ -42,6 +42,8 @@ const state = {
   dayData: null,
   summaryData: null,
   stripScrolledOnce: false,
+  rfCurveMode: null, // null | 'drift' | 'hrv'
+  rfCurvePoints: [],
 };
 
 function goalColor(pct) {
@@ -435,11 +437,14 @@ function renderReadiness(r) {
     if (driftTile) {
       driftTile.classList.add(isRed ? "rf-alert" : isGreen ? "rf-green" : "rf-amber");
     }
+    const peakPart = m.peak_hr_drift_bpm != null && m.peak_hr_drift_bpm > m.hr_drift_bpm + 1.0
+      ? ` · Peak +${m.peak_hr_drift_bpm.toFixed(1)}`
+      : "";
     const subMsg = isRed
       ? `Time to rest · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`
       : isGreen
-        ? `Calm · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`
-        : `Mild strain · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`;
+        ? `Calm (${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)})${peakPart}`
+        : `Mild strain (${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)})${peakPart}`;
     const barScore = isRed ? Math.min(m.hr_drift_score ?? 25, 35) : isGreen ? Math.max(m.hr_drift_score ?? 90, 85) : Math.min(62, Math.max(50, m.hr_drift_score ?? 56));
     setTile(
       "rfDrift",
@@ -514,6 +519,290 @@ function renderReadiness(r) {
       noteEl.innerHTML =
         `Active sensors: HR + ENMO motion &middot; <a href="/download/hungsleep-sync.apk">Download HungSleep Sync APK</a> on phone for auto Health Connect HRV / SpO2 / Temp.`;
     }
+  }
+
+  if (state.rfCurveMode) {
+    renderReadinessCurve();
+  }
+}
+
+function toggleReadinessCurve(mode) {
+  const drawer = document.getElementById("rfCurveDrawer");
+  if (!drawer) return;
+  if (state.rfCurveMode === mode) {
+    state.rfCurveMode = null;
+    drawer.classList.add("hidden");
+  } else {
+    state.rfCurveMode = mode;
+    drawer.classList.remove("hidden");
+    renderReadinessCurve();
+  }
+  updateCurveHighlight();
+}
+
+function updateCurveHighlight() {
+  const driftTile = document.getElementById("rfDriftTile");
+  const hrvChip = document.getElementById("hcHrvChip");
+  const bDrift = document.getElementById("btnCurveDrift");
+  const bHrv = document.getElementById("btnCurveHrv");
+  if (driftTile) driftTile.classList.toggle("curve-open", state.rfCurveMode === "drift");
+  if (hrvChip) hrvChip.classList.toggle("curve-open", state.rfCurveMode === "hrv");
+  if (bDrift) bDrift.classList.toggle("active", state.rfCurveMode === "drift");
+  if (bHrv) bHrv.classList.toggle("active", state.rfCurveMode === "hrv");
+}
+
+function renderReadinessCurve() {
+  const d = state.dayData;
+  const r = d?.readiness;
+  const canvas = document.getElementById("rfCurveCanvas");
+  const titleEl = document.getElementById("rfCurveTitle");
+  const subEl = document.getElementById("rfCurveSub");
+  const metaEl = document.getElementById("rfCurveMeta");
+  const tipEl = document.getElementById("rfCurveTooltip");
+  if (!canvas || !r) return;
+  if (tipEl) tipEl.classList.add("hidden");
+
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 42, padR = 16, padT = 18, padB = 28;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  state.rfCurvePoints = [];
+
+  if (state.rfCurveMode === "drift") {
+    const series = r.drift_series || [];
+    const m = r.metrics || {};
+    titleEl.textContent = "Quiet HR Drift · 24h Curve (Daytime Fatigue Proxy)";
+    subEl.textContent = m.quiet_baseline_hr != null
+      ? `30-min quiet-awake buckets vs ${m.quiet_baseline_hr.toFixed(1)} bpm baseline`
+      : "30-min quiet-awake HR drift across 24 hours";
+
+    if (!series.length) {
+      ctx.fillStyle = "#7a8da6";
+      ctx.font = "13px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No quiet-awake HR buckets recorded for this day yet.", W / 2, H / 2);
+      metaEl.innerHTML = `<span class="rf-curve-pill">Wear Pixel Watch 3 while awake to build the 24h drift curve</span>`;
+      return;
+    }
+
+    const vals = series.map((p) => p.drift_bpm);
+    const minY = Math.min(-4, Math.floor(Math.min(...vals) - 2));
+    const maxY = Math.max(10, Math.ceil(Math.max(...vals) + 2));
+    const yOf = (v) => padT + plotH - ((v - minY) / Math.max(1, maxY - minY)) * plotH;
+    const daySpan = Math.max(1, (d.day_end_ms || 1) - (d.day_start_ms || 0));
+    const xOf = (ts) => padL + Math.max(0, Math.min(1, (ts - d.day_start_ms) / daySpan)) * plotW;
+
+    // Shaded traffic-light bands: Red (>=7), Amber (2..7), Green (<=2)
+    const yTop = padT;
+    const y7 = Math.max(padT, Math.min(padT + plotH, yOf(7)));
+    const y2 = Math.max(padT, Math.min(padT + plotH, yOf(2)));
+    const yBot = padT + plotH;
+
+    ctx.fillStyle = "rgba(255, 94, 108, 0.13)";
+    ctx.fillRect(padL, yTop, plotW, Math.max(0, y7 - yTop));
+    ctx.fillStyle = "rgba(240, 180, 41, 0.09)";
+    ctx.fillRect(padL, y7, plotW, Math.max(0, y2 - y7));
+    ctx.fillStyle = "rgba(44, 212, 86, 0.09)";
+    ctx.fillRect(padL, y2, plotW, Math.max(0, yBot - y2));
+
+    // Threshold dashed lines (+7 red, +2 green)
+    const drawThresh = (val, color, lbl) => {
+      const y = yOf(val);
+      if (y < padT || y > padT + plotH) return;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color;
+      ctx.font = "600 10px -apple-system, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(lbl, padL - 6, y + 3);
+    };
+    drawThresh(7, "#ff5e6c", "+7");
+    drawThresh(2, "#2cd456", "+2");
+    if (minY < 0) drawThresh(0, "#64748b", "0");
+
+    // X-axis time ticks (every 4h from day_start_ms)
+    ctx.fillStyle = "#7c91ab";
+    ctx.font = "10.5px -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    const startH = d.night_hour ?? 1;
+    for (let h = 0; h <= 24; h += 4) {
+      const x = padL + (h / 24) * plotW;
+      const dispH = (startH + h) % 24;
+      ctx.fillText(`${String(dispH).padStart(2, "0")}:00`, x, H - 8);
+    }
+
+    // Smooth curve connecting buckets
+    const pts = series.map((p) => ({
+      x: xOf(p.ts_ms),
+      y: yOf(p.drift_bpm),
+      color: p.drift_bpm >= 7 ? "#ff5e6c" : p.drift_bpm <= 2 ? "#2cd456" : "#f0b429",
+      title: fmtTime24(p.ts_ms),
+      detail: `${p.drift_bpm >= 0 ? "+" : ""}${p.drift_bpm.toFixed(1)} bpm (${p.quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr?.toFixed(0) ?? "--"} base · ${p.samples}ep)`,
+      raw: p,
+    }));
+    state.rfCurvePoints = pts;
+
+    if (pts.length >= 2) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else {
+          const prev = pts[idx - 1];
+          const gapMs = p.raw.ts_ms - prev.raw.ts_ms;
+          if (gapMs > 3 * 3600_000) ctx.moveTo(p.x, p.y);
+          else {
+            const mx = (prev.x + p.x) / 2;
+            ctx.quadraticCurveTo(prev.x, prev.y, mx, (prev.y + p.y) / 2);
+            if (idx === pts.length - 1) ctx.lineTo(p.x, p.y);
+          }
+        }
+      });
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+    }
+
+    // Dots
+    for (const p of pts) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      ctx.strokeStyle = "#04070c";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    const peakTime = m.peak_hr_drift_ts_ms ? fmtTime24(m.peak_hr_drift_ts_ms) : "--";
+    const peakStr = m.peak_hr_drift_bpm != null ? `${m.peak_hr_drift_bpm >= 0 ? "+" : ""}${m.peak_hr_drift_bpm.toFixed(1)} bpm @ ${peakTime}` : "--";
+    const latestStr = m.hr_drift_bpm != null ? `${m.hr_drift_bpm >= 0 ? "+" : ""}${m.hr_drift_bpm.toFixed(1)} bpm` : "--";
+    metaEl.innerHTML = `
+      <span class="rf-curve-pill"><strong>Peak:</strong> ${peakStr}</span>
+      <span class="rf-curve-pill"><strong>Latest:</strong> ${latestStr}</span>
+      <span class="rf-curve-pill"><strong>Buckets:</strong> ${series.length}</span>
+    `;
+  } else {
+    // HRV (RMSSD) curve: show 24h intraday curve if >= 2 samples today, otherwise 14-day HRV trend
+    const bio = r.biometrics || {};
+    const dayPts = bio.hrv_series_day || [];
+    const trendPts = bio.hrv_series_14d || [];
+    const useIntraday = dayPts.length >= 2;
+    const baseMs = bio.hrv_baseline_ms;
+
+    titleEl.textContent = useIntraday
+      ? "HRV (RMSSD) · 24h Curve"
+      : "HRV (RMSSD) · 14-Day Trend & Records";
+    subEl.textContent = useIntraday
+      ? `${dayPts.length} timestamped HRV records on ${state.date}`
+      : "Pixel Watch 3 logs overnight HRV via Health Connect (multi-point daytime HRV plots automatically if synced)";
+
+    const srcList = useIntraday
+      ? dayPts.map((p) => ({ label: p.time, val: p.rmssd_ms, detail: `${p.rmssd_ms.toFixed(1)} ms (${p.source || "Health Connect"})` }))
+      : trendPts.map((p) => ({ label: p.date.slice(5), val: p.rmssd_ms, detail: `${p.rmssd_ms.toFixed(1)} ms · ${p.samples} sample${p.samples === 1 ? "" : "s"}` }));
+
+    if (!srcList.length) {
+      ctx.fillStyle = "#7a8da6";
+      ctx.font = "13px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No HRV (RMSSD) records synced yet.", W / 2, H / 2);
+      metaEl.innerHTML = `<span class="rf-curve-pill">Run HungSleep Sync on your phone to pull Health Connect HRV</span>`;
+      return;
+    }
+
+    const vals = srcList.map((p) => p.val);
+    const refBase = baseMs ?? 35;
+    const minY = Math.max(0, Math.floor(Math.min(...vals, 20) - 5));
+    const maxY = Math.ceil(Math.max(...vals, refBase + 10, 45) + 5);
+    const yOf = (v) => padT + plotH - ((v - minY) / Math.max(1, maxY - minY)) * plotH;
+
+    // Traffic-light bands (relative to baseline if available, else 25 / 35 ms heuristic)
+    const greenCut = baseMs ? baseMs * 0.95 : 35;
+    const redCut = baseMs ? baseMs * 0.85 : 25;
+    const yGreen = Math.max(padT, Math.min(padT + plotH, yOf(greenCut)));
+    const yRed = Math.max(padT, Math.min(padT + plotH, yOf(redCut)));
+
+    ctx.fillStyle = "rgba(44, 212, 86, 0.09)";
+    ctx.fillRect(padL, padT, plotW, Math.max(0, yGreen - padT));
+    ctx.fillStyle = "rgba(240, 180, 41, 0.09)";
+    ctx.fillRect(padL, yGreen, plotW, Math.max(0, yRed - yGreen));
+    ctx.fillStyle = "rgba(255, 94, 108, 0.13)";
+    ctx.fillRect(padL, yRed, plotW, Math.max(0, padT + plotH - yRed));
+
+    const drawHrvLine = (val, color, lbl) => {
+      const y = yOf(val);
+      if (y < padT || y > padT + plotH) return;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color;
+      ctx.font = "600 10px -apple-system, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(lbl, padL - 6, y + 3);
+    };
+    drawHrvLine(greenCut, "#2cd456", `${Math.round(greenCut)}ms`);
+    drawHrvLine(redCut, "#ff5e6c", `${Math.round(redCut)}ms`);
+
+    const n = srcList.length;
+    const pts = srcList.map((p, idx) => {
+      const x = n === 1 ? padL + plotW / 2 : padL + (idx / (n - 1)) * plotW;
+      const y = yOf(p.val);
+      const col = p.val >= greenCut ? "#2cd456" : p.val <= redCut ? "#ff5e6c" : "#f0b429";
+      return { x, y, color: col, title: p.label, detail: p.detail, val: p.val };
+    });
+    state.rfCurvePoints = pts;
+
+    if (pts.length >= 2) {
+      ctx.strokeStyle = "#2dd4bf";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+    }
+
+    ctx.font = "10.5px -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    pts.forEach((p, i) => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      ctx.strokeStyle = "#04070c";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = "#e2edf8";
+      ctx.fillText(`${Math.round(p.val)}ms`, p.x, Math.max(padT + 10, p.y - 9));
+      if (n <= 7 || i % Math.ceil(n / 6) === 0 || i === n - 1) {
+        ctx.fillStyle = "#7c91ab";
+        ctx.fillText(p.title, p.x, H - 8);
+      }
+    });
+
+    const recListHtml = dayPts.length
+      ? dayPts.map((p) => `<span class="rf-curve-pill"><strong>${p.time}:</strong> ${p.rmssd_ms.toFixed(0)} ms</span>`).join("")
+      : `<span class="rf-curve-pill">No HRV record yet on ${state.date}</span>`;
+    const baseHtml = baseMs != null
+      ? `<span class="rf-curve-pill"><strong>14d Base:</strong> ${baseMs.toFixed(0)} ms</span>`
+      : `<span class="rf-curve-pill"><strong>Baseline:</strong> building (needs 3+ nights)</span>`;
+    metaEl.innerHTML = `${recListHtml}${baseHtml}`;
   }
 }
 
@@ -1328,6 +1617,50 @@ function setupInteractions() {
     tlTip.style.top = `10px`;
   });
   tlCanvas.addEventListener("mouseleave", () => tlTip.classList.add("hidden"));
+
+  // Interactive tap/hover on Readiness Curve Sub-Panel
+  const driftTile = document.getElementById("rfDriftTile");
+  const hrvChip = document.getElementById("hcHrvChip");
+  const btnCurveDrift = document.getElementById("btnCurveDrift");
+  const btnCurveHrv = document.getElementById("btnCurveHrv");
+  const btnCloseCurve = document.getElementById("btnCloseCurve");
+  if (driftTile) driftTile.addEventListener("click", () => toggleReadinessCurve("drift"));
+  if (hrvChip) hrvChip.addEventListener("click", () => toggleReadinessCurve("hrv"));
+  if (btnCurveDrift) btnCurveDrift.addEventListener("click", () => { state.rfCurveMode = "drift"; updateCurveHighlight(); renderReadinessCurve(); });
+  if (btnCurveHrv) btnCurveHrv.addEventListener("click", () => { state.rfCurveMode = "hrv"; updateCurveHighlight(); renderReadinessCurve(); });
+  if (btnCloseCurve) btnCloseCurve.addEventListener("click", () => {
+    state.rfCurveMode = null;
+    document.getElementById("rfCurveDrawer")?.classList.add("hidden");
+    updateCurveHighlight();
+  });
+
+  const rfCanvas = document.getElementById("rfCurveCanvas");
+  const rfTip = document.getElementById("rfCurveTooltip");
+  if (rfCanvas && rfTip) {
+    const showPointAt = (clientX) => {
+      const pts = state.rfCurvePoints || [];
+      if (!pts.length) { rfTip.classList.add("hidden"); return; }
+      const rect = rfCanvas.getBoundingClientRect();
+      const mx = (clientX - rect.left) * (rfCanvas.width / rect.width);
+      let best = pts[0], bestDist = Infinity;
+      for (const p of pts) {
+        const dist = Math.abs(p.x - mx);
+        if (dist < bestDist) { bestDist = dist; best = p; }
+      }
+      if (bestDist > 40) { rfTip.classList.add("hidden"); return; }
+      rfTip.innerHTML = `<div><strong>${best.title}</strong></div><div>${best.detail}</div>`;
+      rfTip.classList.remove("hidden");
+      const px = (best.x / rfCanvas.width) * rect.width;
+      rfTip.style.left = `${Math.min(rect.width - 170, Math.max(8, px - 60))}px`;
+      rfTip.style.top = `8px`;
+    };
+    rfCanvas.addEventListener("mousemove", (ev) => showPointAt(ev.clientX));
+    rfCanvas.addEventListener("click", (ev) => showPointAt(ev.clientX));
+    rfCanvas.addEventListener("touchstart", (ev) => {
+      if (ev.touches.length === 1) showPointAt(ev.touches[0].clientX);
+    }, { passive: true });
+    rfCanvas.addEventListener("mouseleave", () => rfTip.classList.add("hidden"));
+  }
 }
 
 function init() {

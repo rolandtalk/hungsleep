@@ -443,10 +443,40 @@ def _enrich_and_summarize_hc_biometrics(
         s_vals = sorted(base_hrvs)
         hrv_baseline = round(s_vals[len(s_vals) // 2], 1)
 
+    hrv_series_day = [
+        {
+            "ts_ms": int(r["ts_ms"]),
+            "time": datetime.fromtimestamp(int(r["ts_ms"]) / 1000.0).strftime("%H:%M"),
+            "rmssd_ms": round(float(r["value"]), 1),
+            "source": str(r.get("source") or ""),
+        }
+        for r in day_rows
+        if r["metric"] == "hrv_rmssd_ms"
+    ]
+
+    # Build 14-day daily HRV trend ending at end_ms
+    trend_rows = db.get_hc_biometrics_range(end_ms - 14 * 86_400_000, end_ms)
+    by_day: Dict[str, List[float]] = {}
+    for r in trend_rows:
+        if r["metric"] != "hrv_rmssd_ms":
+            continue
+        d_key = datetime.fromtimestamp(int(r["ts_ms"]) / 1000.0).strftime("%Y-%m-%d")
+        by_day.setdefault(d_key, []).append(float(r["value"]))
+    hrv_series_14d = [
+        {
+            "date": d_key,
+            "rmssd_ms": round(sum(vals) / len(vals), 1),
+            "samples": len(vals),
+        }
+        for d_key, vals in sorted(by_day.items())
+    ]
+
     return {
         "hrv_rmssd_ms": _mean("hrv_rmssd_ms"),
         "hrv_baseline_ms": hrv_baseline,
         "hrv_samples": len(hrv_pts),
+        "hrv_series_day": hrv_series_day,
+        "hrv_series_14d": hrv_series_14d,
         "spo2_pct": _mean("spo2_pct"),
         "respiratory_rate": _mean("respiratory_rate"),
         "skin_temp_delta_c": _mean("skin_temp_delta_c"),
