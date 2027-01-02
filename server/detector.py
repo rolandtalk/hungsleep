@@ -582,3 +582,225 @@ def detect_sleep_bouts(
         },
         "scored_epochs": scored,
     }
+
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def compute_fatigue_readiness(
+    scored_epochs: List[Dict[str, Any]],
+    active_bouts: List[Dict[str, Any]],
+    awake_hr_baseline: Optional[float],
+    goal_min: float = 420.0,
+    hrv_available: bool = False,
+) -> Dict[str, Any]:
+    """
+    Estimate physiological Readiness (0..100) and Fatigue level from continuous Pixel Watch 3
+    sensor data (HR + 3-axis ENMO actigraphy + sleep architecture + optional HRV):
+
+      1. Sleep Sufficiency vs daily goal (35%)
+      2. Sleep Continuity / fragmentation (20%)
+      3. Quiet-Awake HR Drift above personal baseline (25%)
+      4. Overnight HR Dip % / autonomic recovery (10%)
+      5. Continuous Wake Stretch & Daytime Motion Load (10%)
+    """
+    on_body = [e for e in scored_epochs if e.get("on_body", True)]
+    if not on_body and not active_bouts:
+        return {
+            "available": False,
+            "readiness_score": None,
+            "fatigue_score": None,
+            "level": "no_data",
+            "label": "No Data",
+            "summary": "Wear your Pixel Watch 3 to measure sleep debt, quiet HR drift, and fatigue.",
+            "hrv_available": hrv_available,
+            "drivers": [],
+            "metrics": {},
+        }
+
+    # --- 1. Sleep Sufficiency (0..100) ---
+    total_rest_min = sum(float(b.get("duration_min", 0.0)) for b in active_bouts)
+    deficit_min = round(total_rest_min - goal_min, 1)
+    goal_ratio = total_rest_min / max(60.0, goal_min)
+    if goal_ratio >= 1.0:
+        sleep_score = 100.0
+    elif goal_ratio >= 0.85:
+        sleep_score = 78.0 + (goal_ratio - 0.85) / 0.15 * 22.0
+    elif goal_ratio >= 0.50:
+        sleep_score = 25.0 + (goal_ratio - 0.50) / 0.35 * 53.0
+    else:
+        sleep_score = _clamp(goal_ratio / 0.50 * 25.0, 0.0, 25.0)
+
+    # --- 2. Sleep Continuity / Fragmentation (0..100) ---
+    longest_bout_min = max((float(b.get("duration_min", 0.0)) for b in active_bouts), default=0.0)
+    bout_count = len(active_bouts)
+    if total_rest_min <= 0:
+        continuity_score = 20.0
+    else:
+        # Unbroken >= 270m (4.5h) scores near 100; fragmented <= 90m max block scores low
+        block_pts = _clamp((longest_bout_min / 270.0) * 100.0, 15.0, 100.0)
+        frag_penalty = max(0, bout_count - 3) * 7.0
+        continuity_score = _clamp(block_pts - frag_penalty, 15.0, 100.0)
+
+    # --- 3. Quiet-Awake HR Drift (0..100) ---
+    # Compare recent 2.5h quiet-awake HR (enmo <= 15mg) against personal quiet-awake baseline (20th pct)
+    awake_eps = [
+        e for e in on_body
+        if e.get("stage", "awake") == "awake" and e.get("hr_mean") is not None
+    ]
+    quiet_awake_hrs = sorted(
+        float(e["hr_mean"]) for e in awake_eps if float(e.get("enmo_mg", 999.0)) <= 15.0
+    )
+    if len(quiet_awake_hrs) >= 8:
+        quiet_baseline_hr: Optional[float] = round(
+            quiet_awake_hrs[int(0.20 * (len(quiet_awake_hrs) - 1))], 1
+        )
+    else:
+        quiet_baseline_hr = awake_hr_baseline
+
+    recent_quiet_hr: Optional[float] = None
+    hr_drift_bpm: Optional[float] = None
+    hr_drift_score: Optional[float] = None
+    if awake_eps:
+        last_ts = int(on_body[-1]["ts_start_ms"])
+        win_start = last_ts - int(2.5 * 3600 * 1000)
+        recent_quiet = [
+            float(e["hr_mean"])
+            for e in awake_eps
+            if int(e["ts_start_ms"]) >= win_start and float(e.get("enmo_mg", 999.0)) <= 15.0
+        ]
+        # Fallback to slightly broader stillness (<= 22mg) if user was mildly active recently
+        if len(recent_quiet) < 4:
+            recent_quiet = [
+                float(e["hr_mean"])
+                for e in awake_eps
+                if int(e["ts_start_ms"]) >= win_start and float(e.get("enmo_mg", 999.0)) <= 22.0
+            ]
+        if recent_quiet:
+            recent_quiet_hr = round(sum(recent_quiet) / len(recent_quiet), 1)
+            if quiet_baseline_hr is not None:
+                hr_drift_bpm = round(recent_quiet_hr - quiet_baseline_hr, 1)
+                # <= +1 bpm = 100; +6 bpm = ~60; +12 bpm = ~15
+                if hr_drift_bpm <= 1.0:
+                    hr_drift_score = 100.0
+                else:
+                    hr_drift_score = _clamp(100.0 - (hr_drift_bpm - 1.0) * 7.8, 12.0, 100.0)
+
+    # --- 4. Overnight / Sleep HR Dip % (0..100) ---
+    sleep_hr_weighted = [
+        (float(b["avg_hr"]), float(b["duration_min"]))
+        for b in active_bouts
+        if b.get("avg_hr") is not None and float(b.get("duration_min", 0.0)) > 0
+    ]
+    avg_sleep_hr: Optional[float] = None
+    if sleep_hr_weighted:
+        w_sum = sum(w for _, w in sleep_hr_weighted)
+        avg_sleep_hr = round(sum(h * w for h, w in sleep_hr_weighted) / max(1.0, w_sum), 1)
+
+    hr_dip_pct: Optional[float] = None
+    dip_score: Optional[float] = None
+    if avg_sleep_hr is not None and awake_hr_baseline is not None and awake_hr_baseline > 0:
+        hr_dip_pct = round(((awake_hr_baseline - avg_sleep_hr) / awake_hr_baseline) * 100.0, 1)
+        # Healthy dip >= 15% -> 100; 10% -> 72; 5% -> 40; <= 0% -> 15
+        dip_score = _clamp(15.0 + (hr_dip_pct / 15.0) * 85.0, 15.0, 100.0)
+
+    # --- 5. Continuous Wake Stretch & Daytime Motion Load (0..100) ---
+    hours_awake: Optional[float] = None
+    if on_body and active_bouts:
+        last_ep_ms = int(on_body[-1]["ts_start_ms"])
+        last_bout_end_ms = max(int(b["ts_end_ms"]) for b in active_bouts)
+        if last_ep_ms >= last_bout_end_ms:
+            hours_awake = round((last_ep_ms - last_bout_end_ms) / 3_600_000.0, 1)
+        else:
+            hours_awake = 0.0
+
+    awake_enmos = [float(e.get("enmo_mg", 0.0)) for e in awake_eps]
+    mean_awake_enmo = round(sum(awake_enmos) / len(awake_enmos), 1) if awake_enmos else 0.0
+    if hours_awake is None:
+        pressure_score = 70.0
+    elif hours_awake <= 4.0:
+        pressure_score = 96.0
+    elif hours_awake <= 10.0:
+        pressure_score = 96.0 - (hours_awake - 4.0) * 5.0  # 66 at 10h
+    else:
+        pressure_score = _clamp(66.0 - (hours_awake - 10.0) * 7.5, 15.0, 66.0)
+    # High cumulative daytime movement adds mild physical load penalty
+    if mean_awake_enmo > 28.0:
+        pressure_score = _clamp(pressure_score - min(15.0, (mean_awake_enmo - 28.0) * 0.6), 12.0, 100.0)
+
+    # --- Weighted Combine (re-normalizing if an optional signal is missing) ---
+    components: List[Tuple[float, float]] = [
+        (0.35, sleep_score),
+        (0.20, continuity_score),
+        (0.10, pressure_score),
+    ]
+    if hr_drift_score is not None:
+        components.append((0.25, hr_drift_score))
+    if dip_score is not None:
+        components.append((0.10, dip_score))
+
+    total_w = sum(w for w, _ in components)
+    readiness = round(sum(w * s for w, s in components) / max(0.01, total_w))
+    readiness = int(_clamp(readiness, 5, 100))
+    fatigue = 100 - readiness
+
+    if readiness >= 80:
+        level, label = "fresh", "Fresh & Recovered"
+    elif readiness >= 65:
+        level, label = "good", "Steady"
+    elif readiness >= 48:
+        level, label = "mild_fatigue", "Mild Fatigue"
+    else:
+        level, label = "high_fatigue", "Tired · Recovery Needed"
+
+    # --- Human-readable top drivers ---
+    drivers: List[str] = []
+    if deficit_min <= -30:
+        drivers.append(f"{int(round(abs(deficit_min)))}m below {int(round(goal_min // 60))}h sleep goal")
+    if total_rest_min > 0 and longest_bout_min < 180:
+        h, m = divmod(int(round(longest_bout_min)), 60)
+        drivers.append(f"fragmented sleep (longest block {h}h {m:02d}m)")
+    if hr_drift_bpm is not None and hr_drift_bpm >= 4.0:
+        drivers.append(f"quiet HR elevated +{hr_drift_bpm:.1f} bpm above baseline")
+    if hr_dip_pct is not None and hr_dip_pct < 8.0:
+        drivers.append(f"shallow sleep HR dip ({hr_dip_pct:.1f}%)")
+    if hours_awake is not None and hours_awake >= 7.0:
+        drivers.append(f"awake {hours_awake:.1f}h since last rest")
+
+    if drivers:
+        summary = " · ".join(d[0].upper() + d[1:] if i == 0 else d for i, d in enumerate(drivers[:3])) + "."
+    elif readiness >= 80:
+        summary = "Sleep goal met with steady resting HR and strong autonomic recovery."
+    else:
+        summary = "Moderate physiological load; keep an eye on tonight's bedtime."
+
+    return {
+        "available": True,
+        "readiness_score": readiness,
+        "fatigue_score": fatigue,
+        "level": level,
+        "label": label,
+        "summary": summary,
+        "hrv_available": hrv_available,
+        "drivers": drivers,
+        "metrics": {
+            "sleep_score": round(sleep_score),
+            "total_rest_min": round(total_rest_min, 1),
+            "goal_min": round(goal_min, 1),
+            "deficit_min": deficit_min,
+            "continuity_score": round(continuity_score),
+            "longest_bout_min": round(longest_bout_min, 1),
+            "bout_count": bout_count,
+            "hr_drift_score": round(hr_drift_score) if hr_drift_score is not None else None,
+            "recent_quiet_hr": recent_quiet_hr,
+            "quiet_baseline_hr": quiet_baseline_hr,
+            "hr_drift_bpm": hr_drift_bpm,
+            "dip_score": round(dip_score) if dip_score is not None else None,
+            "hr_dip_pct": hr_dip_pct,
+            "avg_sleep_hr": avg_sleep_hr,
+            "pressure_score": round(pressure_score),
+            "hours_awake": hours_awake,
+            "mean_awake_enmo_mg": mean_awake_enmo,
+        },
+    }

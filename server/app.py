@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import db
-from detector import DetectorConfig, detect_sleep_bouts
+from detector import DetectorConfig, compute_fatigue_readiness, detect_sleep_bouts
 
 app = FastAPI(title="24/7 Sleep & Nap Tracker", version="1.0.0")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -368,6 +368,13 @@ def get_day(
 
     lights_off_events = db.get_lights_off_range(start_ms, end_ms)
     onset_latency = compute_onset_latency_min(lights_off_events, bouts)
+    readiness = compute_fatigue_readiness(
+        scored_epochs=result["scored_epochs"],
+        active_bouts=active_bouts,
+        awake_hr_baseline=result["awake_hr_baseline"],
+        goal_min=float(saved.get("sleep_goal_min", 420.0)),
+        hrv_available=bool(result.get("stages", {}).get("hrv_available", False)),
+    )
 
     return {
         "date": date,
@@ -377,6 +384,7 @@ def get_day(
         "settings": saved,
         "awake_hr_baseline": result["awake_hr_baseline"],
         "clear_mind_wakes": result.get("clear_mind_wakes", []),
+        "readiness": readiness,
         "stages": result.get(
             "stages",
             {

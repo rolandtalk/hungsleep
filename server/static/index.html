@@ -10,7 +10,7 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
 </head>
 <body>
   <div class="shell">
@@ -86,8 +86,68 @@
         </div>
       </section>
 
-      <!-- RIGHT: Watch-style Sleep Stages Hypnogram + Sessions + Adjust -->
+      <!-- RIGHT: Readiness & Fatigue + Watch-style Sleep Stages + Sessions + Adjust -->
       <div class="right-col">
+        <!-- Physiological Readiness & Fatigue card -->
+        <section class="panel readiness-panel" id="readinessPanel">
+          <div class="panel-head">
+            <div>
+              <h2 class="stages-title">Readiness &amp; Fatigue</h2>
+              <p class="panel-sub" id="readinessSub">HR drift, sleep debt, fragmentation &amp; recovery</p>
+            </div>
+            <div class="readiness-score-wrap">
+              <span id="readinessBadge" class="readiness-badge">--</span>
+              <span id="readinessScore" class="readiness-score">--</span>
+            </div>
+          </div>
+
+          <div id="readinessSummary" class="readiness-summary">
+            Waiting for Pixel Watch 3 HR &amp; motion data...
+          </div>
+
+          <div class="readiness-grid">
+            <div class="rf-tile">
+              <div class="rf-top">
+                <span class="rf-k">Sleep vs Goal</span>
+                <strong id="rfSleepVal" class="rf-v">--</strong>
+              </div>
+              <div class="rf-bar"><i id="rfSleepBar"></i></div>
+              <div id="rfSleepSub" class="rf-sub">--</div>
+            </div>
+
+            <div class="rf-tile">
+              <div class="rf-top">
+                <span class="rf-k">Continuity</span>
+                <strong id="rfContVal" class="rf-v">--</strong>
+              </div>
+              <div class="rf-bar"><i id="rfContBar"></i></div>
+              <div id="rfContSub" class="rf-sub">--</div>
+            </div>
+
+            <div class="rf-tile">
+              <div class="rf-top">
+                <span class="rf-k">Quiet HR Drift</span>
+                <strong id="rfDriftVal" class="rf-v">--</strong>
+              </div>
+              <div class="rf-bar"><i id="rfDriftBar"></i></div>
+              <div id="rfDriftSub" class="rf-sub">--</div>
+            </div>
+
+            <div class="rf-tile">
+              <div class="rf-top">
+                <span class="rf-k">Recovery &amp; Wake</span>
+                <strong id="rfRecVal" class="rf-v">--</strong>
+              </div>
+              <div class="rf-bar"><i id="rfRecBar"></i></div>
+              <div id="rfRecSub" class="rf-sub">--</div>
+            </div>
+          </div>
+
+          <div id="readinessSensorNote" class="rf-note">
+            Active sensors: HR + 3-axis ENMO motion &middot; Raw beat-to-beat HRV is locked by Pixel Watch 3 system permissions.
+          </div>
+        </section>
+
         <!-- Apple Watch inspired Sleep Stages card -->
         <section class="panel stages-panel">
           <div class="panel-head">
@@ -207,6 +267,8 @@
               <button type="button" class="tag-chip" data-tag="alcohol">&#127863; Alcohol</button>
               <button type="button" class="tag-chip" data-tag="relaxed">&#129496; Relaxed</button>
               <button type="button" class="tag-chip" data-tag="refreshed">&#9889; Refreshed</button>
+              <button type="button" class="tag-chip" data-tag="tired">&#128555; Tired</button>
+              <button type="button" class="tag-chip" data-tag="brain_fog">&#127787; Brain Fog</button>
             </div>
             <div class="journal-note-row">
               <input type="text" id="journalNote" placeholder="Sleep or nap note for this day..." />
@@ -343,6 +405,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=11"></script>
+  <script src="/static/app.js?v=12"></script>
 </body>
 </html>

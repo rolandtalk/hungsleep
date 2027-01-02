@@ -1067,6 +1067,137 @@ h2 {
   background: #1a2535;
 }
 
+/* Readiness & Fatigue Panel */
+.readiness-score-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.readiness-score {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+  min-width: 34px;
+  text-align: right;
+}
+
+.readiness-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--panel-2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.readiness-badge.fresh {
+  background: rgba(44, 212, 86, 0.16);
+  color: #5ef083;
+  border-color: rgba(44, 212, 86, 0.4);
+}
+
+.readiness-badge.good {
+  background: rgba(56, 152, 255, 0.16);
+  color: #7cc0ff;
+  border-color: rgba(56, 152, 255, 0.4);
+}
+
+.readiness-badge.mild_fatigue {
+  background: rgba(240, 180, 41, 0.18);
+  color: #f8ca59;
+  border-color: rgba(240, 180, 41, 0.44);
+}
+
+.readiness-badge.high_fatigue {
+  background: rgba(255, 94, 108, 0.18);
+  color: #ff8590;
+  border-color: rgba(255, 94, 108, 0.45);
+}
+
+.readiness-summary {
+  background: #0d141e;
+  border: 1px solid #1c2838;
+  border-radius: 11px;
+  padding: 9px 11px;
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: #d6e3f2;
+  margin-bottom: 11px;
+}
+
+.readiness-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rf-tile {
+  background: #0d141d;
+  border: 1px solid #1b2636;
+  border-radius: 11px;
+  padding: 9px 10px;
+}
+
+.rf-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.rf-k {
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.rf-v {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--text);
+}
+
+.rf-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: #1a2433;
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+
+.rf-bar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--blue);
+  transition: width 0.25s ease, background-color 0.25s ease;
+}
+
+.rf-sub {
+  font-size: 10.8px;
+  color: #8fa2b9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rf-note {
+  margin-top: 9px;
+  font-size: 10.5px;
+  color: #6d8098;
+  line-height: 1.4;
+}
+
 @media (max-width: 920px) {
   .main-grid,
   .bottom-grid {

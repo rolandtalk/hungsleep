@@ -293,6 +293,7 @@ function renderAll() {
 
   renderJournal(d.journal, d.recent_dreams || []);
 
+  renderReadiness(d.readiness);
   renderClockDial(d);
   renderHypnogram(d);
   renderSessions(d.bouts, d.clear_mind_wakes || []);
@@ -350,6 +351,94 @@ function renderJournal(journal, recentDreams) {
       refreshAll();
     });
   });
+}
+
+function scoreBarColor(score) {
+  if (score == null) return "#334155";
+  if (score >= 80) return "#2cd456";
+  if (score >= 65) return "#3898ff";
+  if (score >= 48) return "#f0b429";
+  return "#ff5e6c";
+}
+
+function renderReadiness(r) {
+  const badge = document.getElementById("readinessBadge");
+  const scoreEl = document.getElementById("readinessScore");
+  const summaryEl = document.getElementById("readinessSummary");
+  const noteEl = document.getElementById("readinessSensorNote");
+  if (!badge || !scoreEl || !summaryEl) return;
+
+  const setTile = (prefix, valText, subText, score) => {
+    const v = document.getElementById(`${prefix}Val`);
+    const s = document.getElementById(`${prefix}Sub`);
+    const b = document.getElementById(`${prefix}Bar`);
+    if (v) v.textContent = valText;
+    if (s) s.textContent = subText;
+    if (b) {
+      const pct = score == null ? 0 : Math.max(4, Math.min(100, score));
+      b.style.width = `${pct}%`;
+      b.style.backgroundColor = scoreBarColor(score);
+    }
+  };
+
+  if (!r || !r.available) {
+    badge.textContent = "No Data";
+    badge.className = "readiness-badge";
+    scoreEl.textContent = "--";
+    scoreEl.style.color = "#8293a8";
+    summaryEl.textContent = r?.summary || "Wear your Pixel Watch 3 to measure sleep debt, quiet HR drift, and fatigue.";
+    setTile("rfSleep", "--", "No sleep logged", null);
+    setTile("rfCont", "--", "--", null);
+    setTile("rfDrift", "--", "Need quiet awake HR", null);
+    setTile("rfRec", "--", "--", null);
+    return;
+  }
+
+  badge.textContent = r.label || "--";
+  badge.className = `readiness-badge ${r.level || ""}`;
+  scoreEl.textContent = String(r.readiness_score);
+  scoreEl.style.color = scoreBarColor(r.readiness_score);
+  summaryEl.textContent = r.summary || "";
+
+  const m = r.metrics || {};
+
+  // 1. Sleep vs Goal
+  const sleepStr = fmtShort(m.total_rest_min || 0);
+  const goalStr = fmtShort(m.goal_min || state.sleepGoalMin);
+  const defStr = m.deficit_min != null ? fmtSigned(m.deficit_min) : "";
+  setTile("rfSleep", `${sleepStr} / ${goalStr}`, defStr ? `Balance: ${defStr}` : "Daily target", m.sleep_score);
+
+  // 2. Continuity
+  const longStr = m.longest_bout_min > 0 ? fmtShort(m.longest_bout_min) : "0m";
+  const bCnt = m.bout_count || 0;
+  setTile("rfCont", `Max ${longStr}`, `${bCnt} bout${bCnt === 1 ? "" : "s"} in 24h`, m.continuity_score);
+
+  // 3. Quiet HR Drift
+  if (m.hr_drift_bpm != null && m.recent_quiet_hr != null && m.quiet_baseline_hr != null) {
+    const sign = m.hr_drift_bpm > 0 ? "+" : "";
+    setTile(
+      "rfDrift",
+      `${sign}${m.hr_drift_bpm.toFixed(1)} bpm`,
+      `Now ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`,
+      m.hr_drift_score
+    );
+  } else {
+    setTile("rfDrift", "--", "Waiting for quiet awake epochs", null);
+  }
+
+  // 4. Overnight HR Dip & Wake Stretch
+  const dipPart = m.hr_dip_pct != null ? `Dip ${m.hr_dip_pct.toFixed(0)}%` : "Dip --";
+  const wakePart = m.hours_awake != null ? `Awake ${m.hours_awake.toFixed(1)}h` : `Load ${m.mean_awake_enmo_mg ?? 0} mg`;
+  const recScore = m.dip_score != null && m.pressure_score != null
+    ? Math.round((m.dip_score + m.pressure_score) / 2)
+    : (m.pressure_score ?? m.dip_score);
+  setTile("rfRec", dipPart, wakePart, recScore);
+
+  if (noteEl) {
+    noteEl.textContent = r.hrv_available
+      ? "Active sensors: HR + 3-axis ENMO motion + Beat-to-beat HRV."
+      : "Active sensors: HR + 3-axis ENMO motion · Raw beat-to-beat HRV (TYPE_HEART_BEAT) is locked on Pixel Watch 3.";
+  }
 }
 
 /* ---------- 1. AutoSleep Swipeable Weekday Concentric Mini-Rings ---------- */

@@ -214,5 +214,52 @@ class TestSleepNapDetector(unittest.TestCase):
         self.assertGreater(res["stages"]["deep_min"], 25.0)
         self.assertGreater(res["stages"]["light_min"], 30.0)
 
+    def test_fatigue_readiness_detects_sleep_debt_and_quiet_hr_drift(self):
+        """Short fragmented sleep + elevated evening quiet HR should lower Readiness and flag fatigue."""
+        from detector import compute_fatigue_readiness
+
+        start_ms = 1_800_000_000_000
+        # 1) Fatigued scenario: 240m fragmented across 4 bouts (max 90m), quiet baseline ~70 bpm, recent quiet HR ~80 bpm, 8h awake
+        fatigued_epochs = []
+        for i in range(60):  # early quiet awake baseline (~70 bpm)
+            fatigued_epochs.append({
+                "ts_start_ms": start_ms + i * 60_000,
+                "on_body": True, "stage": "awake", "enmo_mg": 5.0, "hr_mean": 70.0,
+            })
+        # recent 2h quiet awake with +10 bpm HR drift (80 bpm, 8h after last bout)
+        bout_end = start_ms + 300 * 60_000
+        recent_start = bout_end + 6 * 3600_000
+        for i in range(120):
+            fatigued_epochs.append({
+                "ts_start_ms": recent_start + i * 60_000,
+                "on_body": True, "stage": "awake", "enmo_mg": 6.0, "hr_mean": 80.0,
+            })
+        fatigued_bouts = [
+            {"ts_start_ms": start_ms + 60 * 60_000, "ts_end_ms": start_ms + 120 * 60_000, "duration_min": 60.0, "avg_hr": 66.0},
+            {"ts_start_ms": start_ms + 130 * 60_000, "ts_end_ms": start_ms + 220 * 60_000, "duration_min": 90.0, "avg_hr": 65.0},
+            {"ts_start_ms": start_ms + 230 * 60_000, "ts_end_ms": start_ms + 275 * 60_000, "duration_min": 45.0, "avg_hr": 67.0},
+            {"ts_start_ms": start_ms + 280 * 60_000, "ts_end_ms": bout_end, "duration_min": 45.0, "avg_hr": 66.0},
+        ]
+        res_tired = compute_fatigue_readiness(fatigued_epochs, fatigued_bouts, awake_hr_baseline=76.0, goal_min=420.0)
+        self.assertTrue(res_tired["available"])
+        self.assertLess(res_tired["readiness_score"], 50)
+        self.assertEqual(res_tired["level"], "high_fatigue")
+        self.assertGreaterEqual(res_tired["metrics"]["hr_drift_bpm"], 8.0)
+
+        # 2) Rested scenario: 440m unbroken sleep, steady quiet HR ~70 bpm, 3h awake, strong 18% dip
+        rested_epochs = []
+        for i in range(180):
+            rested_epochs.append({
+                "ts_start_ms": start_ms + 500 * 60_000 + i * 60_000,
+                "on_body": True, "stage": "awake", "enmo_mg": 6.0, "hr_mean": 70.0,
+            })
+        rested_bouts = [
+            {"ts_start_ms": start_ms, "ts_end_ms": start_ms + 440 * 60_000, "duration_min": 440.0, "avg_hr": 60.0},
+        ]
+        res_fresh = compute_fatigue_readiness(rested_epochs, rested_bouts, awake_hr_baseline=75.0, goal_min=420.0)
+        self.assertTrue(res_fresh["available"])
+        self.assertGreaterEqual(res_fresh["readiness_score"], 85)
+        self.assertEqual(res_fresh["level"], "fresh")
+
 if __name__ == "__main__":
     unittest.main()
