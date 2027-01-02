@@ -161,5 +161,58 @@ class TestSleepNapDetector(unittest.TestCase):
         self.assertEqual(len(res["bouts"]), 0, f"Desk sitting with wrist turns must not be a nap: {res['bouts']}")
 
 
+
+    def test_4stage_rem_deep_light_with_hrv_and_clear_mind_wake(self):
+        """Verify A1 coverage %, A2 Clear-Mind Wake logging, and A3 4-stage REM/Deep/Light."""
+        rng = random.Random(11)
+        start_ms = 1_800_000_000_000
+        epochs = []
+        # 40m awake baseline (HR ~76) + 90m Bout 1 (early Deep) + 9m Clear-Mind Wake + 160m Bout 2 (late REM cycles)
+        total_epochs = (40 + 90 + 9 + 160) * 2
+        for i in range(total_epochs):
+            ts_s = start_ms + i * 30_000
+            ts_e = ts_s + 30_000
+            m = i * 0.5
+            if m < 40:  # active awake baseline
+                enmo, std, dang, hr, rmssd, sdnn = 45.0, 35.0, 18.0, 76.0 + rng.uniform(-2, 2), 25.0, 35.0
+            elif m < 130:  # Bout 1: 90m, strong Deep in min 15-60
+                bm = m - 40
+                if 15 <= bm <= 60:
+                    enmo, std, dang, hr, rmssd, sdnn = 0.8, 1.5, 0.3, 57.0 + rng.uniform(-0.4, 0.4), 68.0, 58.0
+                else:
+                    enmo, std, dang, hr, rmssd, sdnn = 3.5, 3.0, 1.2, 62.0 + rng.uniform(-0.8, 0.8), 44.0, 48.0
+            elif m < 139:  # 9-minute Clear-Mind Wake (on-body, gentle wrist turn)
+                enmo, std, dang, hr, rmssd, sdnn = 12.0, 18.0, 35.0, 71.0, 30.0, 42.0
+            else:  # Bout 2: 160m, late-night REM waves around cluster elapsed 160-195 & 245-280
+                cm = m - 40
+                in_rem_wave = (155 <= cm <= 195) or (240 <= cm <= 285)
+                if in_rem_wave:
+                    enmo, std, dang = 1.8, 2.0, 0.8
+                    hr = 63.5 + (3.2 if (i % 2 == 0) else -1.8)  # phasic HR variability
+                    rmssd, sdnn = 32.0, 62.0  # elevated SDNN/RMSSD sympathetic burst
+                else:
+                    enmo, std, dang, hr, rmssd, sdnn = 4.2, 4.0, 1.4, 61.5 + rng.uniform(-0.7, 0.7), 45.0, 48.0
+            epochs.append({
+                "ts_start_ms": ts_s, "ts_end_ms": ts_e,
+                "enmo_mg": enmo, "acc_std_mg": std,
+                "angle_z_deg": 5.0, "angle_z_change_deg": dang,
+                "hr_mean": hr, "on_body": True,
+                "hrv_rmssd_ms": rmssd, "hrv_sdnn_ms": sdnn, "ibi_samples": 28,
+            })
+
+        res = detect_sleep_bouts(epochs, DetectorConfig())
+        # A2 preserved: 9m clear-mind wake splits into 2 bouts and logs 1 clear_mind_wake
+        self.assertEqual(len(res["bouts"]), 2, f"Expected 2 bouts around 9m wake: {res['bouts']}")
+        self.assertEqual(len(res["clear_mind_wakes"]), 1)
+        self.assertAlmostEqual(res["clear_mind_wakes"][0]["duration_min"], 9.0, delta=1.5)
+        # A1 full coverage
+        self.assertGreaterEqual(res["stages"]["coverage_pct"], 98)
+        # A3 4-stage HRV model detects REM, Deep, and Light
+        self.assertTrue(res["stages"]["hrv_available"])
+        self.assertEqual(res["stages"]["staging_model"], "walch_4stage_hrv")
+        self.assertGreater(res["stages"]["rem_min"], 25.0)
+        self.assertGreater(res["stages"]["deep_min"], 25.0)
+        self.assertGreater(res["stages"]["light_min"], 30.0)
+
 if __name__ == "__main__":
     unittest.main()

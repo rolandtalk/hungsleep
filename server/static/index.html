@@ -10,7 +10,7 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <div class="shell">
@@ -93,9 +93,12 @@
           <div class="panel-head">
             <div>
               <h2 class="stages-title">Sleep Stages</h2>
-              <p class="panel-sub">Estimated from Pixel Watch 3 wrist stillness + HR</p>
+              <p class="panel-sub" id="stagingModelSub">4-Stage (REM / Light / Deep) · Pixel Watch 3</p>
             </div>
-            <span id="baselineBadge" class="baseline-pill">Awake HR: --</span>
+            <div class="stage-badges">
+              <span id="coverageBadge" class="baseline-pill">Cov: --</span>
+              <span id="baselineBadge" class="baseline-pill">Awake HR: --</span>
+            </div>
           </div>
 
           <canvas id="hypnoCanvas" width="640" height="148"></canvas>
@@ -106,15 +109,15 @@
               <strong id="stAwake">0m</strong>
             </div>
             <div class="stage-row">
-              <span class="stage-name"><i class="dot dot-light"></i>Light / REM-like</span>
+              <span class="stage-name"><i class="dot dot-rem"></i>REM</span>
+              <strong id="stRem">0m</strong>
+            </div>
+            <div class="stage-row">
+              <span class="stage-name"><i class="dot dot-light"></i>Light</span>
               <strong id="stLight">0m</strong>
             </div>
             <div class="stage-row">
-              <span class="stage-name"><i class="dot dot-core"></i>Core</span>
-              <strong id="stCore">0m</strong>
-            </div>
-            <div class="stage-row">
-              <span class="stage-name"><i class="dot dot-deep"></i>Deep Stillness</span>
+              <span class="stage-name"><i class="dot dot-deep"></i>Deep</span>
               <strong id="stDeep">0m</strong>
             </div>
           </div>
@@ -340,6 +343,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=11"></script>
 </body>
 </html>

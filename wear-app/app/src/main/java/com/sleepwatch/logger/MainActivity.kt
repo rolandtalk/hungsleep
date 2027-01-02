@@ -194,7 +194,9 @@ class MainActivity : AppCompatActivity() {
     private fun refreshUi() {
         val running = LiveState.isRunning
         tvStatus.text = if (running) {
-            if (LiveState.isRawMode) "● LOGGING (30s + 25Hz)" else "● LOGGING (30s)"
+            val base = if (LiveState.isRawMode) "● LOGGING (30s+25Hz)" else "● LOGGING (30s)"
+            val wu = if (LiveState.usingWakeupSensors) " · WU" else ""
+            "$base$wu"
         } else {
             "○ STOPPED"
         }
@@ -223,7 +225,8 @@ class MainActivity : AppCompatActivity() {
 
         val enmoStr = LiveState.lastEnmoMg?.let { String.format(Locale.US, "%.1f mg", it) } ?: "-- mg"
         val angStr = LiveState.lastAngleZDeg?.let { String.format(Locale.US, "%.0f°", it) } ?: "--°"
-        tvMotionMetrics.text = "ENMO: $enmoStr  |  Angle: $angStr"
+        val hrvStr = LiveState.lastHrvRmssdMs?.let { String.format(Locale.US, " | HRV %.0fms", it) } ?: ""
+        tvMotionMetrics.text = "ENMO: $enmoStr | $angStr$hrvStr"
 
         // 24-hour collected data summary from local watch SQLite
         val summary = store.getCollectedSummary24h()

@@ -237,12 +237,29 @@ function renderAll() {
   document.getElementById("baselineBadge").textContent =
     d.awake_hr_baseline ? `Awake HR: ${d.awake_hr_baseline} bpm` : "Awake HR: --";
 
-  // Stage breakdown totals
-  const st = d.stages || { deep_min: 0, core_min: 0, light_min: 0, awake_in_bout_min: 0 };
+  // Stage breakdown totals (A3 4-stage REM / Light / Deep / Awake + A1 Coverage %)
+  const st = d.stages || { rem_min: 0, light_min: 0, deep_min: 0, awake_in_bout_min: 0, coverage_pct: 0 };
   document.getElementById("stAwake").textContent = fmtShort(st.awake_in_bout_min);
-  document.getElementById("stLight").textContent = fmtShort(st.light_min);
-  document.getElementById("stCore").textContent = fmtShort(st.core_min);
+  const stRemEl = document.getElementById("stRem");
+  if (stRemEl) stRemEl.textContent = fmtShort(st.rem_min || 0);
+  document.getElementById("stLight").textContent = fmtShort(st.light_min ?? st.core_min ?? 0);
   document.getElementById("stDeep").textContent = fmtShort(st.deep_min);
+
+  const covEl = document.getElementById("coverageBadge");
+  if (covEl) {
+    const cov = st.coverage_pct ?? 0;
+    const hrvTag = st.hrv_available ? " · HRV" : "";
+    covEl.textContent = cov > 0 ? `Cov ${cov}%${hrvTag}` : "Cov: --";
+    covEl.classList.remove("cov-ok", "cov-warn");
+    if (cov >= 80) covEl.classList.add("cov-ok");
+    else if (cov > 0) covEl.classList.add("cov-warn");
+  }
+  const modelSub = document.getElementById("stagingModelSub");
+  if (modelSub) {
+    modelSub.textContent = st.hrv_available
+      ? "4-Stage Walch Model (HRV + HR + Motion) · Pixel Watch 3"
+      : "4-Stage Walch Model (HR + Motion + Ultradian) · Pixel Watch 3";
+  }
 
   // Sleep Bank & Lights Off Onset Latency
   const bank = state.summaryData?.sleep_bank;
@@ -278,7 +295,7 @@ function renderAll() {
 
   renderClockDial(d);
   renderHypnogram(d);
-  renderSessions(d.bouts);
+  renderSessions(d.bouts, d.clear_mind_wakes || []);
   renderTimelineStrip(d);
   renderRawSessions(d.raw_sessions || []);
 }
@@ -714,11 +731,11 @@ function renderClockDial(d) {
       },
       {
         x: cx - gaugeDist, y: cy,
-        val: fmtColon(st.light_min),
-        label: "Light",
-        pct: Math.min(1, st.light_min / 120),
-        color: "#46c8ff",
-        badge: "L",
+        val: fmtColon(st.rem_min || 0),
+        label: "REM",
+        pct: Math.min(1, (st.rem_min || 0) / 100),
+        color: "#38bdf8",
+        badge: "R",
       },
       {
         x: cx + gaugeDist, y: cy,
@@ -804,15 +821,17 @@ function renderHypnogram(d) {
   const rowH = plotH / 4;
   const rowY = {
     awake: padT + rowH * 0.15,
-    light: padT + rowH * 1.15,
+    rem: padT + rowH * 1.15,
+    light: padT + rowH * 2.15,
     core: padT + rowH * 2.15,
     deep: padT + rowH * 3.15,
   };
   const colors = {
     awake: "#ff5e6c",
-    light: "#46c8ff",
-    core: "#3898ff",
-    deep: "#5b5ef5",
+    rem: "#38bdf8",
+    light: "#60a5fa",
+    core: "#60a5fa",
+    deep: "#6366f1",
   };
 
   // Horizontal subtle guide bands
@@ -889,21 +908,41 @@ function renderHypnogram(d) {
 }
 
 /* ---------- 4. AutoSleep Session Cards ---------- */
-function renderSessions(bouts) {
+function renderSessions(bouts, clearMindWakes = []) {
   const el = document.getElementById("boutsList");
   if (!bouts || bouts.length === 0) {
     el.innerHTML = `<div class="empty-box">No sleep or nap bouts detected for ${state.date}.</div>`;
     return;
   }
 
-  el.innerHTML = bouts.map((b) => {
+  const timelineItems = [
+    ...bouts.map((b) => ({ type: "bout", ts: b.ts_start_ms, data: b })),
+    ...(clearMindWakes || []).map((w) => ({ type: "wake", ts: w.ts_start_ms, data: w })),
+  ].sort((a, b) => a.ts - b.ts);
+
+  el.innerHTML = timelineItems.map((item) => {
+    if (item.type === "wake") {
+      const w = item.data;
+      const hrStr = w.avg_hr != null ? ` · ${w.avg_hr} bpm` : "";
+      return `
+        <div class="wake-card">
+          <div><strong>&#129504; Clear-Mind Wake</strong> · ${fmtTime12(w.ts_start_ms)} &ndash; ${fmtTime12(w.ts_end_ms)}</div>
+          <div>${fmtShort(w.duration_min)}${hrStr}</div>
+        </div>
+      `;
+    }
+    const b = item.data;
     const barClass =
       b.status === "rejected" ? "rejected" :
       b.kind === "main_sleep" ? "" :
       b.status === "candidate" ? "candidate" : "nap";
     const kindText = b.kind === "main_sleep" ? "Asleep" : (b.status === "candidate" ? "Candidate Nap" : "Nap");
-    const effText = b.efficiency_pct != null ? ` · ${b.efficiency_pct}% efficiency` : "";
+    const effText = b.efficiency_pct != null ? ` · ${b.efficiency_pct}% eff` : "";
     const hrText = b.avg_hr != null ? ` · ${b.avg_hr} bpm` : "";
+    const hrvText = b.avg_hrv_rmssd_ms != null ? ` · HRV ${Math.round(b.avg_hrv_rmssd_ms)}ms` : "";
+    const covText = b.coverage_pct != null
+      ? ` · <span class="cov-chip ${b.coverage_pct >= 80 ? "ok" : "warn"}">${b.coverage_pct}% cov</span>`
+      : "";
     const noteText = b.note ? ` · "${b.note}"` : "";
 
     return `
@@ -912,7 +951,7 @@ function renderSessions(bouts) {
           <div class="session-bar ${barClass}"></div>
           <div>
             <div class="session-time">${fmtTime12(b.ts_start_ms)} &ndash; ${fmtTime12(b.ts_end_ms)}</div>
-            <div class="session-meta">${kindText} ${fmtHM(b.duration_min)}${effText}${hrText}${noteText}</div>
+            <div class="session-meta">${kindText} ${fmtHM(b.duration_min)}${effText}${hrText}${hrvText}${covText}${noteText}</div>
           </div>
         </div>
         <div class="session-actions">

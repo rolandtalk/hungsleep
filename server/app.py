@@ -41,6 +41,9 @@ class EpochItem(BaseModel):
     hr_samples: int = 0
     on_body: bool = True
     acc_samples: int = 0
+    hrv_rmssd_ms: Optional[float] = None
+    hrv_sdnn_ms: Optional[float] = None
+    ibi_samples: int = 0
 
 
 class EpochBatchPayload(BaseModel):
@@ -126,11 +129,18 @@ def merge_bouts_with_overrides(
                 hrs = [float(x["hr_mean"]) for x in sl if x.get("hr_mean") is not None]
                 enmos = [float(x.get("enmo_mg", 0.0)) for x in sl]
                 slp_ratio = sum(1 for x in sl if x.get("is_sleep_like")) / len(sl)
+                rmssds = [float(x["hrv_rmssd_ms"]) for x in sl if x.get("hrv_rmssd_ms") is not None]
+                exp_ep = max(1, int(round((ts_e - ts_s) / 30000.0)))
+                cov_pct = min(100, int(round((len(sl) / exp_ep) * 100.0)))
                 return {
                     "avg_hr": round(sum(hrs) / len(hrs), 1) if hrs else None,
                     "min_hr": round(min(hrs), 1) if hrs else None,
+                    "avg_hrv_rmssd_ms": round(sum(rmssds) / len(rmssds), 1) if rmssds else None,
                     "avg_enmo_mg": round(sum(enmos) / len(enmos), 2),
                     "efficiency_pct": round(slp_ratio * 100.0),
+                    "coverage_pct": cov_pct,
+                    "recorded_epochs": len(sl),
+                    "expected_epochs": exp_ep,
                 }
         if fallback_b:
             return {
@@ -366,9 +376,20 @@ def get_day(
         "day_end_ms": end_ms,
         "settings": saved,
         "awake_hr_baseline": result["awake_hr_baseline"],
+        "clear_mind_wakes": result.get("clear_mind_wakes", []),
         "stages": result.get(
             "stages",
-            {"deep_min": 0.0, "core_min": 0.0, "light_min": 0.0, "awake_in_bout_min": 0.0},
+            {
+                "rem_min": 0.0,
+                "light_min": 0.0,
+                "core_min": 0.0,
+                "deep_min": 0.0,
+                "awake_in_bout_min": 0.0,
+                "coverage_pct": 0,
+                "recorded_min": 0.0,
+                "hrv_available": False,
+                "staging_model": "walch_4stage_hr_motion",
+            },
         ),
         "totals": {
             "total_rest_min": total_rest_min,

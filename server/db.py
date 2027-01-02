@@ -92,6 +92,13 @@ def init_db() -> None:
             conn.execute("ALTER TABLE journal ADD COLUMN dream TEXT NOT NULL DEFAULT ''")
         if "dream_mood" not in cols:
             conn.execute("ALTER TABLE journal ADD COLUMN dream_mood TEXT NOT NULL DEFAULT ''")
+        ep_cols = {r["name"] for r in conn.execute("PRAGMA table_info(epochs)").fetchall()}
+        if "hrv_rmssd_ms" not in ep_cols:
+            conn.execute("ALTER TABLE epochs ADD COLUMN hrv_rmssd_ms REAL")
+        if "hrv_sdnn_ms" not in ep_cols:
+            conn.execute("ALTER TABLE epochs ADD COLUMN hrv_sdnn_ms REAL")
+        if "ibi_samples" not in ep_cols:
+            conn.execute("ALTER TABLE epochs ADD COLUMN ibi_samples INTEGER NOT NULL DEFAULT 0")
 
 
 DEFAULT_SETTINGS = {
@@ -231,6 +238,9 @@ def upsert_epochs(device_id: str, model: str, epochs: List[Dict[str, Any]], is_d
                 int(e.get("hr_samples", 0)),
                 1 if e.get("on_body", True) else 0,
                 int(e.get("acc_samples", 0)),
+                None if e.get("hrv_rmssd_ms") is None else float(e["hrv_rmssd_ms"]),
+                None if e.get("hrv_sdnn_ms") is None else float(e["hrv_sdnn_ms"]),
+                int(e.get("ibi_samples", 0)),
                 is_demo,
             )
             for e in epochs
@@ -240,8 +250,9 @@ def upsert_epochs(device_id: str, model: str, epochs: List[Dict[str, Any]], is_d
             INSERT INTO epochs (
                 device_id, ts_start_ms, ts_end_ms, enmo_mg, acc_std_mg,
                 angle_z_deg, angle_z_change_deg, hr_mean, hr_min, hr_max,
-                hr_samples, on_body, acc_samples, is_demo
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                hr_samples, on_body, acc_samples,
+                hrv_rmssd_ms, hrv_sdnn_ms, ibi_samples, is_demo
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(device_id, ts_start_ms) DO UPDATE SET
                 ts_end_ms=excluded.ts_end_ms,
                 enmo_mg=excluded.enmo_mg,
@@ -254,6 +265,9 @@ def upsert_epochs(device_id: str, model: str, epochs: List[Dict[str, Any]], is_d
                 hr_samples=excluded.hr_samples,
                 on_body=excluded.on_body,
                 acc_samples=excluded.acc_samples,
+                hrv_rmssd_ms=excluded.hrv_rmssd_ms,
+                hrv_sdnn_ms=excluded.hrv_sdnn_ms,
+                ibi_samples=excluded.ibi_samples,
                 is_demo=excluded.is_demo
             """,
             rows,

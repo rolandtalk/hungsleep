@@ -119,17 +119,13 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
         }
     }
 
-    /**
-     * Syncs 30s epochs always, and uploads heavy Raw 25 Hz .jsonl.gz chunks only when
-     * `uploadRaw` is true (i.e. watch is on the charging base, or user tapped Sync Now).
-     */
     fun syncAll(activeRawFile: File?, uploadRaw: Boolean = isOnCharger(context)): SyncResult {
         val baseUrl = AppPrefs.getServerUrl(context)
         var totalEpochs = 0
         var totalRaw = 0
 
         try {
-            // 1. Always upload lightweight 30s epochs in batches of 300
+            // 1. Always upload lightweight 30s epochs (now including HRV RMSSD/SDNN/IBI) in batches of 300
             while (true) {
                 val batch = store.getPendingEpochs(300)
                 if (batch.isEmpty()) break
@@ -152,6 +148,9 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
                                 put("hr_samples", r.hrSamples)
                                 put("on_body", r.onBody)
                                 put("acc_samples", r.accSamples)
+                                if (r.hrvRmssdMs != null) put("hrv_rmssd_ms", r.hrvRmssdMs) else put("hrv_rmssd_ms", JSONObject.NULL)
+                                if (r.hrvSdnnMs != null) put("hrv_sdnn_ms", r.hrvSdnnMs) else put("hrv_sdnn_ms", JSONObject.NULL)
+                                put("ibi_samples", r.ibiSamples)
                             })
                         }
                     })
@@ -192,7 +191,6 @@ class SyncClient(private val context: Context, private val store: LocalStore) {
             }
 
             // 3. Pull lightweight Sleep / Nap summary back from server for the 'HungSleep' Tile
-            // (TodayGain, Chan, and Portanahung tiles are strictly on-demand when viewed/tapped to save battery.)
             fetchAndCacheRestSummary(baseUrl)
 
             val timeStr = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis())

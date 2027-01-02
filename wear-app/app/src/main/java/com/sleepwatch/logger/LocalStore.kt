@@ -24,7 +24,7 @@ data class CollectedSummary(
     val lastTsMs: Long?
 )
 
-class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db", null, 1) {
+class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db", null, 2) {
 
     private val rawDir = File(context.filesDir, "raw_sessions").apply { mkdirs() }
 
@@ -45,6 +45,9 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
                 hr_samples INTEGER NOT NULL,
                 on_body INTEGER NOT NULL,
                 acc_samples INTEGER NOT NULL,
+                hrv_rmssd_ms REAL,
+                hrv_sdnn_ms REAL,
+                ibi_samples INTEGER NOT NULL DEFAULT 0,
                 synced INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
@@ -52,7 +55,26 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_epochs_synced ON epochs(synced, ts_start_ms)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            val cols = mutableSetOf<String>()
+            db.rawQuery("PRAGMA table_info(epochs)", null).use { c ->
+                val nameIdx = c.getColumnIndex("name")
+                while (c.moveToNext()) {
+                    if (nameIdx >= 0) cols.add(c.getString(nameIdx))
+                }
+            }
+            if ("hrv_rmssd_ms" !in cols) {
+                db.execSQL("ALTER TABLE epochs ADD COLUMN hrv_rmssd_ms REAL")
+            }
+            if ("hrv_sdnn_ms" !in cols) {
+                db.execSQL("ALTER TABLE epochs ADD COLUMN hrv_sdnn_ms REAL")
+            }
+            if ("ibi_samples" !in cols) {
+                db.execSQL("ALTER TABLE epochs ADD COLUMN ibi_samples INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
 
     fun insertEpoch(rec: EpochRecord) {
         val cv = ContentValues().apply {
@@ -68,6 +90,9 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
             put("hr_samples", rec.hrSamples)
             put("on_body", if (rec.onBody) 1 else 0)
             put("acc_samples", rec.accSamples)
+            if (rec.hrvRmssdMs != null) put("hrv_rmssd_ms", rec.hrvRmssdMs) else putNull("hrv_rmssd_ms")
+            if (rec.hrvSdnnMs != null) put("hrv_sdnn_ms", rec.hrvSdnnMs) else putNull("hrv_sdnn_ms")
+            put("ibi_samples", rec.ibiSamples)
             put("synced", 0)
         }
         writableDatabase.insertWithOnConflict("epochs", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
@@ -78,7 +103,8 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
         readableDatabase.rawQuery(
             """
             SELECT id, ts_start_ms, ts_end_ms, enmo_mg, acc_std_mg, angle_z_deg,
-                   angle_z_change_deg, hr_mean, hr_min, hr_max, hr_samples, on_body, acc_samples
+                   angle_z_change_deg, hr_mean, hr_min, hr_max, hr_samples, on_body, acc_samples,
+                   hrv_rmssd_ms, hrv_sdnn_ms, ibi_samples
             FROM epochs WHERE synced = 0 ORDER BY ts_start_ms ASC LIMIT ?
             """.trimIndent(),
             arrayOf(limit.toString())
@@ -96,7 +122,10 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
                     hrMax = if (c.isNull(9)) null else c.getDouble(9),
                     hrSamples = c.getInt(10),
                     onBody = c.getInt(11) == 1,
-                    accSamples = c.getInt(12)
+                    accSamples = c.getInt(12),
+                    hrvRmssdMs = if (c.isNull(13)) null else c.getDouble(13),
+                    hrvSdnnMs = if (c.isNull(14)) null else c.getDouble(14),
+                    ibiSamples = c.getInt(15)
                 )
                 out.add(StoredEpoch(c.getLong(0), rec))
             }
@@ -111,7 +140,6 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
             "UPDATE epochs SET synced = 1 WHERE id IN ($placeholders)",
             ids.map { it.toString() }.toTypedArray()
         )
-        // Prune synced epochs older than 14 days to keep watch storage small
         val cutoff = System.currentTimeMillis() - 14L * 24L * 3600L * 1000L
         writableDatabase.execSQL(
             "DELETE FROM epochs WHERE synced = 1 AND ts_start_ms < ?",
@@ -126,7 +154,7 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
     }
 
     fun getCollectedSummary24h(): CollectedSummary {
-        val sinceMs = System.currentTimeMillis() - 24L * 3600L * 1000L
+        val since = System.currentTimeMillis() - 24L * 3600L * 1000L
         readableDatabase.rawQuery(
             """
             SELECT
@@ -134,15 +162,15 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
                 SUM(CASE WHEN synced = 1 THEN 1 ELSE 0 END),
                 SUM(CASE WHEN synced = 0 THEN 1 ELSE 0 END),
                 SUM(CASE WHEN on_body = 1 THEN 1 ELSE 0 END),
-                MIN(hr_mean),
-                AVG(hr_mean),
-                MAX(hr_mean),
+                MIN(CASE WHEN on_body = 1 AND hr_mean IS NOT NULL THEN hr_mean END),
+                AVG(CASE WHEN on_body = 1 AND hr_mean IS NOT NULL THEN hr_mean END),
+                MAX(CASE WHEN on_body = 1 AND hr_mean IS NOT NULL THEN hr_mean END),
                 MIN(ts_start_ms),
                 MAX(ts_end_ms)
             FROM epochs
             WHERE ts_start_ms >= ?
             """.trimIndent(),
-            arrayOf(sinceMs.toString())
+            arrayOf(since.toString())
         ).use { c ->
             if (c.moveToFirst()) {
                 return CollectedSummary(
@@ -166,7 +194,8 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
         readableDatabase.rawQuery(
             """
             SELECT id, ts_start_ms, ts_end_ms, enmo_mg, acc_std_mg, angle_z_deg,
-                   angle_z_change_deg, hr_mean, hr_min, hr_max, hr_samples, on_body, acc_samples, synced
+                   angle_z_change_deg, hr_mean, hr_min, hr_max, hr_samples, on_body, acc_samples,
+                   hrv_rmssd_ms, hrv_sdnn_ms, ibi_samples, synced
             FROM epochs ORDER BY ts_start_ms DESC LIMIT ?
             """.trimIndent(),
             arrayOf(limit.toString())
@@ -184,9 +213,12 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "sleep_logger.db"
                     hrMax = if (c.isNull(9)) null else c.getDouble(9),
                     hrSamples = c.getInt(10),
                     onBody = c.getInt(11) == 1,
-                    accSamples = c.getInt(12)
+                    accSamples = c.getInt(12),
+                    hrvRmssdMs = if (c.isNull(13)) null else c.getDouble(13),
+                    hrvSdnnMs = if (c.isNull(14)) null else c.getDouble(14),
+                    ibiSamples = c.getInt(15)
                 )
-                out.add(StoredEpoch(c.getLong(0), rec, c.getInt(13) == 1))
+                out.add(StoredEpoch(c.getLong(0), rec, c.getInt(16) == 1))
             }
         }
         return out

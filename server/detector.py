@@ -1,19 +1,20 @@
 """
-24/7 Window-Agnostic Sleep & Nap Detection Engine.
+24/7 Window-Agnostic Sleep & Nap Detection Engine (v2 — A1 Coverage + A3 4-Stage Staging).
 
-Inspired by GGIR / van Hees wrist-angle stillness + ENMO actigraphy combined with
-personalized optical Heart Rate drop and strict off-body masking.
+Combines GGIR / van Hees wrist-angle stillness + ENMO actigraphy, personalized optical
+Heart Rate drop, optional beat-to-beat HRV (RMSSD/SDNN from TYPE_HEART_BEAT), strict
+off-body masking, and a Walch-inspired 4-stage Viterbi sleep stager (Awake / REM / Light / Deep).
 
-Unlike Samsung Health's preset nocturnal window (e.g. 22:00-09:00), this detector
-treats all 24 hours identically so naps at 13:30, 18:45, or split sleep blocks are
-all detected and summed into True Total Rest.
+Preserves strict inter-bout separation (max_gap_merge_minutes = 6.0) so conscious
+"Clear-Mind Wake" moments during the night remain explicitly logged rather than erased.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from statistics import median
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -21,12 +22,12 @@ class DetectorConfig:
     min_nap_minutes: float = 15.0
     main_sleep_minutes: float = 180.0
     max_gap_merge_minutes: float = 6.0
+    clear_mind_wake_max_minutes: float = 45.0
     enmo_threshold_mg: float = 18.0
     acc_std_threshold_mg: float = 15.0
     angle_change_threshold_deg: float = 5.0
     # HR must be <= (awake_baseline_hr - hr_drop_bpm) when HR is available
     hr_drop_bpm: float = 4.0
-    # Epochs required for a rolling window check
     epoch_seconds: int = 30
 
 
@@ -42,7 +43,6 @@ def estimate_awake_hr_baseline(epochs: List[Dict[str, Any]]) -> Optional[float]:
         if not e.get("on_body") or hr is None or hr < 30 or hr > 220:
             continue
         all_hrs.append(float(hr))
-        # Awake light-to-moderate movement
         if 18.0 <= float(e.get("enmo_mg", 0.0)) <= 120.0:
             awake_hrs.append(float(hr))
 
@@ -62,20 +62,16 @@ def score_epoch(
     awake_hr_baseline: Optional[float],
     cfg: DetectorConfig,
 ) -> Dict[str, Any]:
-    """
-    Compute a 0..1 sleep probability score and boolean `is_sleep_like` for a single 30s epoch.
-    """
+    """Compute a 0..1 sleep probability score and boolean `is_sleep_like` for a single 30s epoch."""
     on_body = bool(e.get("on_body", True))
     hr = e.get("hr_mean")
     enmo = float(e.get("enmo_mg", 0.0))
     acc_std = float(e.get("acc_std_mg", 0.0))
     angle_delta = float(e.get("angle_z_change_deg", 0.0))
 
-    # Strict off-wrist rejection: watch on desk NEVER counts as sleep/nap
     if not on_body:
         return {"sleep_score": 0.0, "is_sleep_like": False, "reason": "off_body"}
 
-    # Motion stillness score (0..1)
     still_enmo = enmo <= cfg.enmo_threshold_mg
     still_std = acc_std <= cfg.acc_std_threshold_mg
     still_angle = angle_delta <= cfg.angle_change_threshold_deg
@@ -86,7 +82,6 @@ def score_epoch(
         + (0.30 if still_angle else max(0.0, 0.30 * (1.0 - (angle_delta - cfg.angle_change_threshold_deg) / 15.0)))
     )
 
-    # Heart rate quiescence check (distinguishes motionless TV watching from real naps!)
     if hr is not None and awake_hr_baseline is not None:
         hr_f = float(hr)
         hr_threshold = awake_hr_baseline - cfg.hr_drop_bpm
@@ -99,7 +94,6 @@ def score_epoch(
         else:
             hr_score = 0.0
         combined = 0.55 * motion_score + 0.45 * hr_score
-        # Require low motion, NO large wrist rotation (looking at watch / typing), AND HR dip
         is_sleep_like = (
             (motion_score >= 0.72)
             and (angle_delta <= 12.0)
@@ -107,7 +101,6 @@ def score_epoch(
             and (combined >= 0.72)
         )
     else:
-        # Fallback if HR sensor missed an epoch: rely strictly on deep actigraphic stillness
         combined = motion_score
         is_sleep_like = (motion_score >= 0.85) and (angle_delta <= 8.0)
 
@@ -118,20 +111,259 @@ def score_epoch(
     }
 
 
+def _std(vals: List[float]) -> float:
+    if len(vals) < 2:
+        return 0.0
+    m = sum(vals) / len(vals)
+    return math.sqrt(sum((v - m) ** 2 for v in vals) / len(vals))
+
+
+def _stage_bout_epochs_4stage(
+    slice_epochs: List[Dict[str, Any]],
+    cluster_start_ms: int,
+    cluster_hr_med: Optional[float],
+    cluster_rmssd_med: Optional[float],
+    cluster_sdnn_med: Optional[float],
+    cluster_total_span_min: float,
+) -> List[str]:
+    """
+    Walch-inspired 4-stage sleep classifier ('awake' | 'rem' | 'light' | 'deep') with
+    Viterbi temporal smoothing across sleep epochs.
+
+    Uses:
+      - Local actigraphy stillness (ENMO, wrist Z-angle change)
+      - Relative HR drop + local HR variability (low/steady -> Deep; elevated/variable -> REM)
+      - Beat-to-beat HRV RMSSD & SDNN when available from Pixel Watch 3 TYPE_HEART_BEAT
+      - Nocturnal ultradian (~90 min) sleep-cycle prior across the overnight cluster
+    """
+    n = len(slice_epochs)
+    if n == 0:
+        return []
+
+    states = ("light", "deep", "rem")
+    # Log-transition matrix: smooth realistic 10-25m stage dwells while allowing natural Light <-> Deep / REM cycles
+    trans = {
+        "light": {"light": -0.08, "deep": -0.58, "rem": -0.62},
+        "deep": {"light": -0.55, "deep": -0.10, "rem": -1.80},
+        "rem": {"light": -0.58, "deep": -1.80, "rem": -0.10},
+    }
+
+    sleep_indices = [i for i, e in enumerate(slice_epochs) if e.get("is_sleep_like")]
+    result = ["awake"] * n
+    if not sleep_indices:
+        return result
+
+    # Precompute per-sleep-epoch emission log-scores
+    emissions: List[Dict[str, float]] = []
+    for pos, idx in enumerate(sleep_indices):
+        ep = slice_epochs[idx]
+        ts_c = int(ep["ts_start_ms"])
+        elapsed_min = max(0.0, (ts_c - cluster_start_ms) / 60000.0)
+
+        # Gather local ±4 min neighborhood inside bout for smooth features
+        win_hrs: List[float] = []
+        win_enmo: List[float] = []
+        win_ang: List[float] = []
+        win_rmssd: List[float] = []
+        win_sdnn: List[float] = []
+        for j in range(max(0, idx - 8), min(n, idx + 9)):
+            nb = slice_epochs[j]
+            if abs(int(nb["ts_start_ms"]) - ts_c) > 270_000:
+                continue
+            win_enmo.append(float(nb.get("enmo_mg", 0.0)))
+            win_ang.append(float(nb.get("angle_z_change_deg", 0.0)))
+            if nb.get("hr_mean") is not None:
+                win_hrs.append(float(nb["hr_mean"]))
+            if nb.get("hrv_rmssd_ms") is not None:
+                win_rmssd.append(float(nb["hrv_rmssd_ms"]))
+            if nb.get("hrv_sdnn_ms") is not None:
+                win_sdnn.append(float(nb["hrv_sdnn_ms"]))
+
+        enmo_med = float(median(win_enmo)) if win_enmo else float(ep.get("enmo_mg", 0.0))
+        ang_mean = sum(win_ang) / len(win_ang) if win_ang else float(ep.get("angle_z_change_deg", 0.0))
+        hr_v = float(ep["hr_mean"]) if ep.get("hr_mean") is not None else (sum(win_hrs) / len(win_hrs) if win_hrs else None)
+        hr_rel = (hr_v - cluster_hr_med) if (hr_v is not None and cluster_hr_med is not None) else 0.0
+        hr_std = _std(win_hrs)
+
+        rmssd_v = sum(win_rmssd) / len(win_rmssd) if win_rmssd else None
+        sdnn_v = sum(win_sdnn) / len(win_sdnn) if win_sdnn else None
+
+        # --- Base Light (N1/N2) score: dominant baseline restorative stage (~55-65%) ---
+        s_light = 0.65
+        if enmo_med > 6.0 or ang_mean > 2.5:
+            s_light += 0.45
+
+        # --- Deep (N3) score: ultra-still, lowest & steadiest HR, early-night peak ---
+        s_deep = -0.10
+        if enmo_med <= 2.5 and ang_mean <= 1.2:
+            s_deep += 0.50
+        elif enmo_med <= 5.5 and ang_mean <= 1.8:
+            s_deep += 0.25
+        else:
+            s_deep -= 0.75
+
+        if hr_v is not None and cluster_hr_med is not None:
+            if hr_rel <= -2.0:
+                s_deep += 0.85
+            elif hr_rel <= -0.9:
+                s_deep += 0.48
+            elif hr_rel >= 1.0:
+                s_deep -= 0.65
+
+        if len(win_hrs) >= 3:
+            if hr_std <= 1.4:
+                s_deep += 0.30
+            elif hr_std >= 2.5:
+                s_deep -= 0.45
+
+        # HRV boost for Deep: elevated parasympathetic RMSSD relative to night median
+        if rmssd_v is not None and cluster_rmssd_med is not None and cluster_rmssd_med > 0:
+            rmssd_ratio = rmssd_v / cluster_rmssd_med
+            if rmssd_ratio >= 1.15:
+                s_deep += 0.60
+            elif rmssd_ratio <= 0.82:
+                s_deep -= 0.35
+
+        # Physiological early-to-mid night Deep prior (strong in cycles 1-2, tapers late night)
+        if elapsed_min <= 170.0:
+            s_deep += 0.38 * math.exp(-((elapsed_min - 65.0) ** 2) / (2.0 * 75.0 ** 2))
+        elif elapsed_min > 240.0:
+            s_deep -= 0.35
+
+        # --- REM score: muscle atonia stillness + HR instability/elevation + 90m ultradian wave ---
+        s_rem = -0.15
+        # Physiological REM latency: suppressed in first 45 min of sleep or short daytime naps
+        if cluster_total_span_min < 60.0 or elapsed_min < 45.0:
+            s_rem -= 2.4
+        else:
+            night_ramp = min(1.0, max(0.0, (elapsed_min - 45.0) / 140.0))
+            # ~90-minute ultradian REM wave peaking around ~85m, ~175m, ~265m
+            ultradian = 0.5 * (1.0 + math.sin(2.0 * math.pi * (elapsed_min - 62.0) / 90.0))
+            s_rem += 0.38 * night_ramp + 0.65 * ultradian
+
+            # REM muscle atonia (low gross motion; slight phasic twitches allowed)
+            if enmo_med <= 5.5 and ang_mean <= 3.0:
+                s_rem += 0.32
+            elif enmo_med > 9.0:
+                s_rem -= 0.70
+
+            # Autonomic signature: HR at/above sleep median + higher local HR variability
+            if hr_v is not None and cluster_hr_med is not None:
+                if hr_rel >= 0.4:
+                    s_rem += 0.52
+                elif hr_rel >= -0.6:
+                    s_rem += 0.25
+                elif hr_rel <= -2.2:
+                    s_rem -= 0.65
+
+            if len(win_hrs) >= 3:
+                if hr_std >= 1.8:
+                    s_rem += 0.55
+                elif hr_std >= 1.1:
+                    s_rem += 0.26
+                elif hr_std <= 0.65:
+                    s_rem -= 0.25
+
+            # Beat-to-beat HRV signature for REM: higher SDNN/RMSSD ratio (sympathetic bursts)
+            if (
+                rmssd_v is not None
+                and sdnn_v is not None
+                and cluster_rmssd_med is not None
+                and cluster_sdnn_med is not None
+                and rmssd_v > 0
+                and cluster_rmssd_med > 0
+            ):
+                cur_bal = sdnn_v / rmssd_v
+                med_bal = cluster_sdnn_med / cluster_rmssd_med
+                if cur_bal >= med_bal * 1.15:
+                    s_rem += 0.60
+                elif cur_bal <= med_bal * 0.85:
+                    s_rem -= 0.30
+
+        emissions.append({"light": s_light, "deep": s_deep, "rem": s_rem})
+
+    # Viterbi decoding across sleep_indices
+    dp: List[Dict[str, float]] = []
+    back: List[Dict[str, str]] = []
+    init_prior = {"light": 0.0, "deep": -0.3, "rem": -1.2}
+    dp.append({st: init_prior[st] + emissions[0][st] for st in states})
+    back.append({st: st for st in states})
+
+    for t in range(1, len(sleep_indices)):
+        cur_dp: Dict[str, float] = {}
+        cur_bk: Dict[str, str] = {}
+        for st in states:
+            best_prev = max(states, key=lambda prev: dp[t - 1][prev] + trans[prev][st])
+            cur_dp[st] = dp[t - 1][best_prev] + trans[best_prev][st] + emissions[t][st]
+            cur_bk[st] = best_prev
+        dp.append(cur_dp)
+        back.append(cur_bk)
+
+    best_last = max(states, key=lambda st: dp[-1][st])
+    decoded = [""] * len(sleep_indices)
+    cur_st = best_last
+    for t in range(len(sleep_indices) - 1, -1, -1):
+        decoded[t] = cur_st
+        cur_st = back[t][cur_st]
+
+    for pos, idx in enumerate(sleep_indices):
+        result[idx] = decoded[pos]
+    return result
+
+
+def _epoch_time_weights_min(
+    slice_epochs: List[Dict[str, Any]],
+    bout_start_ms: int,
+    bout_end_ms: int,
+    epoch_sec: int = 30,
+) -> List[float]:
+    """
+    Compute proportional time weight (in minutes) represented by each recorded epoch inside
+    a bout so stage minutes reconcile cleanly with bout duration even when minor Doze gaps occur.
+    When coverage is ~100%, every epoch naturally receives 0.5 min.
+    """
+    n = len(slice_epochs)
+    if n == 0:
+        return []
+    if n == 1:
+        return [max(epoch_sec / 60.0, (bout_end_ms - bout_start_ms) / 60000.0)]
+
+    mids = [0.5 * (int(e["ts_start_ms"]) + int(e["ts_end_ms"])) for e in slice_epochs]
+    weights: List[float] = []
+    for i in range(n):
+        left = float(bout_start_ms) if i == 0 else 0.5 * (mids[i - 1] + mids[i])
+        right = float(bout_end_ms) if i == n - 1 else 0.5 * (mids[i] + mids[i + 1])
+        w_min = max(0.0, (right - left) / 60000.0)
+        weights.append(w_min)
+    return weights
+
+
 def detect_sleep_bouts(
     epochs: List[Dict[str, Any]],
     cfg: Optional[DetectorConfig] = None,
 ) -> Dict[str, Any]:
     """
-    Detect all sleep & nap bouts across the provided chronologically sorted epochs,
-    regardless of time of day.
+    Detect all sleep & nap bouts across chronologically sorted epochs, regardless of time of day.
+    Preserves strict 6-min gap merging (A2) so conscious Clear-Mind Wake gaps remain visible.
     """
     cfg = cfg or DetectorConfig()
+    empty_stages = {
+        "rem_min": 0.0,
+        "light_min": 0.0,
+        "core_min": 0.0,
+        "deep_min": 0.0,
+        "awake_in_bout_min": 0.0,
+        "coverage_pct": 0,
+        "recorded_min": 0.0,
+        "hrv_available": False,
+        "staging_model": "walch_4stage_hr_motion",
+    }
     if not epochs:
         return {
             "awake_hr_baseline": None,
             "bouts": [],
-            "stages": {"deep_min": 0.0, "core_min": 0.0, "light_min": 0.0, "awake_in_bout_min": 0.0},
+            "clear_mind_wakes": [],
+            "stages": empty_stages,
             "scored_epochs": [],
         }
 
@@ -145,8 +377,7 @@ def detect_sleep_bouts(
         scored.append({**e, **s})
         flags.append(bool(s["is_sleep_like"]))
 
-    # 1. Median-like 3-epoch smoothing (fills isolated 1-epoch motion twitch during sleep,
-    #    drops isolated 1-epoch false stillness during wake)
+    # 1. Median-like 3-epoch smoothing
     smoothed = flags[:]
     for i in range(1, len(flags) - 1):
         if not ordered[i].get("on_body", True):
@@ -158,7 +389,7 @@ def detect_sleep_bouts(
             smoothed[i] = False
 
     # 2. Extract raw contiguous sleep runs
-    raw_runs: List[tuple[int, int]] = []
+    raw_runs: List[Tuple[int, int]] = []
     start_idx: Optional[int] = None
     for i, is_slp in enumerate(smoothed):
         if is_slp and start_idx is None:
@@ -169,11 +400,9 @@ def detect_sleep_bouts(
     if start_idx is not None:
         raw_runs.append((start_idx, len(smoothed) - 1))
 
-    # 3. Merge runs separated by brief awakenings (<= max_gap_merge_minutes)
-    #    ONLY if the watch stayed on-body AND the gap did not contain vigorous
-    #    awake activity (e.g. standing up / walking around, ENMO >= 60 mg or std >= 150 mg).
+    # 3. Merge runs separated ONLY by brief <= 6 min non-vigorous gaps (A2 preserved!)
     max_gap_ms = int(cfg.max_gap_merge_minutes * 60 * 1000)
-    merged_runs: List[tuple[int, int]] = []
+    merged_runs: List[Tuple[int, int]] = []
     for run_start, run_end in raw_runs:
         if not merged_runs:
             merged_runs.append((run_start, run_end))
@@ -191,87 +420,165 @@ def detect_sleep_bouts(
         else:
             merged_runs.append((run_start, run_end))
 
-    # 4. Filter by minimum nap duration and summarize each bout
+    # 4. Filter valid bouts (min duration + sleep ratio >= 0.72)
     min_nap_ms = int(cfg.min_nap_minutes * 60 * 1000)
     main_sleep_ms = int(cfg.main_sleep_minutes * 60 * 1000)
+    clear_wake_max_ms = int(cfg.clear_mind_wake_max_minutes * 60 * 1000)
 
-    bouts: List[Dict[str, Any]] = []
-    bout_epoch_indices: set[int] = set()
-    deep_epochs = 0
-    core_epochs = 0
-    light_epochs = 0
-    awake_in_bout_epochs = 0
-
+    valid_runs: List[Tuple[int, int]] = []
     for run_start, run_end in merged_runs:
         ts_start = int(ordered[run_start]["ts_start_ms"])
         ts_end = int(ordered[run_end]["ts_end_ms"])
-        dur_ms = ts_end - ts_start
-        if dur_ms < min_nap_ms:
+        if (ts_end - ts_start) < min_nap_ms:
             continue
-
         slice_epochs = scored[run_start : run_end + 1]
-        hrs = [float(x["hr_mean"]) for x in slice_epochs if x.get("hr_mean") is not None]
-        enmos = [float(x.get("enmo_mg", 0.0)) for x in slice_epochs]
         sleep_ratio = sum(1 for x in slice_epochs if x["is_sleep_like"]) / max(1, len(slice_epochs))
-        mean_score = sum(float(x["sleep_score"]) for x in slice_epochs) / max(1, len(slice_epochs))
-
-        # Reject fragmented desk-sitting / restless periods masquerading as naps
         if sleep_ratio < 0.72:
             continue
+        valid_runs.append((run_start, run_end))
 
-        bout_hr_med = float(median(hrs)) if hrs else None
-        for idx in range(run_start, run_end + 1):
-            bout_epoch_indices.add(idx)
-            ep = scored[idx]
-            if not ep["is_sleep_like"]:
-                ep["stage"] = "awake"
-                awake_in_bout_epochs += 1
-            else:
-                enmo_v = float(ep.get("enmo_mg", 0.0))
-                ang_v = float(ep.get("angle_z_change_deg", 0.0))
-                hr_v = ep.get("hr_mean")
-                hr_low = (hr_v is not None and bout_hr_med is not None and float(hr_v) <= bout_hr_med - 1.2)
-                if enmo_v <= 6.2 and ang_v <= 1.3 and (hr_low or bout_hr_med is None):
-                    ep["stage"] = "deep"
-                    deep_epochs += 1
-                elif enmo_v <= 9.2 and ang_v <= 2.2:
-                    ep["stage"] = "core"
-                    core_epochs += 1
-                else:
-                    ep["stage"] = "light"
-                    light_epochs += 1
+    # 5. Group consecutive valid bouts separated by <= 45 min on-body gaps into nocturnal
+    #    sleep clusters for physiological circadian/REM elapsed-time context AND explicitly
+    #    record those inter-bout gaps as Clear-Mind Wake moments!
+    clusters: List[List[Tuple[int, int]]] = []
+    clear_mind_wakes: List[Dict[str, Any]] = []
+    for run_start, run_end in valid_runs:
+        if not clusters:
+            clusters.append([(run_start, run_end)])
+            continue
+        prev_start, prev_end = clusters[-1][-1]
+        gap_s_ms = int(ordered[prev_end]["ts_end_ms"])
+        gap_e_ms = int(ordered[run_start]["ts_start_ms"])
+        gap_ms = gap_e_ms - gap_s_ms
+        gap_slice = ordered[prev_end + 1 : run_start]
+        gap_has_off_body = any(not ep.get("on_body", True) for ep in gap_slice)
+        if 0 < gap_ms <= clear_wake_max_ms and not gap_has_off_body:
+            clusters[-1].append((run_start, run_end))
+            g_hrs = [float(ep["hr_mean"]) for ep in gap_slice if ep.get("hr_mean") is not None]
+            g_angs = [float(ep.get("angle_z_change_deg", 0.0)) for ep in gap_slice]
+            clear_mind_wakes.append(
+                {
+                    "ts_start_ms": gap_s_ms,
+                    "ts_end_ms": gap_e_ms,
+                    "duration_min": round(gap_ms / 60000.0, 1),
+                    "avg_hr": round(sum(g_hrs) / len(g_hrs), 1) if g_hrs else None,
+                    "max_angle_deg": round(max(g_angs), 1) if g_angs else 0.0,
+                    "label": "Clear-Mind Wake",
+                }
+            )
+        else:
+            clusters.append([(run_start, run_end)])
 
-        kind = "main_sleep" if dur_ms >= main_sleep_ms else "nap"
-        bouts.append(
-            {
-                "bout_key": f"{ts_start}_{ts_end}",
-                "ts_start_ms": ts_start,
-                "ts_end_ms": ts_end,
-                "duration_min": round(dur_ms / 60000.0, 1),
-                "kind": kind,
-                "status": "candidate" if kind == "nap" else "auto",
-                "avg_hr": round(sum(hrs) / len(hrs), 1) if hrs else None,
-                "min_hr": round(min(hrs), 1) if hrs else None,
-                "avg_enmo_mg": round(sum(enmos) / len(enmos), 2) if enmos else 0.0,
-                "efficiency_pct": round(sleep_ratio * 100.0),
-                "confidence": round(min(0.99, 0.5 * sleep_ratio + 0.5 * mean_score), 2),
-                "source": "auto",
-            }
-        )
+    # 6. Run 4-stage classification per cluster + compute time-weighted stage totals & coverage %
+    bouts: List[Dict[str, Any]] = []
+    bout_epoch_indices: set[int] = set()
+    stage_min = {"rem": 0.0, "light": 0.0, "deep": 0.0, "awake": 0.0}
+    total_recorded_ep = 0
+    total_expected_ep = 0
+    hrv_epoch_count = 0
+
+    for cluster in clusters:
+        c_start_ms = int(ordered[cluster[0][0]]["ts_start_ms"])
+        c_end_ms = int(ordered[cluster[-1][1]]["ts_end_ms"])
+        c_span_min = max(1.0, (c_end_ms - c_start_ms) / 60000.0)
+
+        c_hrs: List[float] = []
+        c_rmssds: List[float] = []
+        c_sdnns: List[float] = []
+        for rs, re in cluster:
+            for idx in range(rs, re + 1):
+                ep = scored[idx]
+                if ep["is_sleep_like"]:
+                    if ep.get("hr_mean") is not None:
+                        c_hrs.append(float(ep["hr_mean"]))
+                    if ep.get("hrv_rmssd_ms") is not None:
+                        c_rmssds.append(float(ep["hrv_rmssd_ms"]))
+                    if ep.get("hrv_sdnn_ms") is not None:
+                        c_sdnns.append(float(ep["hrv_sdnn_ms"]))
+
+        c_hr_med = float(median(c_hrs)) if c_hrs else None
+        c_rmssd_med = float(median(c_rmssds)) if c_rmssds else None
+        c_sdnn_med = float(median(c_sdnns)) if c_sdnns else None
+        hrv_epoch_count += len(c_rmssds)
+
+        for run_start, run_end in cluster:
+            ts_start = int(ordered[run_start]["ts_start_ms"])
+            ts_end = int(ordered[run_end]["ts_end_ms"])
+            dur_ms = ts_end - ts_start
+            slice_epochs = scored[run_start : run_end + 1]
+
+            hrs = [float(x["hr_mean"]) for x in slice_epochs if x.get("hr_mean") is not None]
+            rmssds = [float(x["hrv_rmssd_ms"]) for x in slice_epochs if x.get("hrv_rmssd_ms") is not None]
+            enmos = [float(x.get("enmo_mg", 0.0)) for x in slice_epochs]
+            sleep_ratio = sum(1 for x in slice_epochs if x["is_sleep_like"]) / max(1, len(slice_epochs))
+            mean_score = sum(float(x["sleep_score"]) for x in slice_epochs) / max(1, len(slice_epochs))
+
+            staged = _stage_bout_epochs_4stage(
+                slice_epochs=slice_epochs,
+                cluster_start_ms=c_start_ms,
+                cluster_hr_med=c_hr_med,
+                cluster_rmssd_med=c_rmssd_med,
+                cluster_sdnn_med=c_sdnn_med,
+                cluster_total_span_min=c_span_min,
+            )
+            weights_min = _epoch_time_weights_min(slice_epochs, ts_start, ts_end, cfg.epoch_seconds)
+
+            for offset, idx in enumerate(range(run_start, run_end + 1)):
+                bout_epoch_indices.add(idx)
+                st_label = staged[offset]
+                scored[idx]["stage"] = st_label
+                stage_min[st_label] += weights_min[offset]
+
+            rec_ep = len(slice_epochs)
+            exp_ep = max(1, int(round(dur_ms / (cfg.epoch_seconds * 1000.0))))
+            cov_pct = min(100, int(round((rec_ep / exp_ep) * 100.0)))
+            total_recorded_ep += rec_ep
+            total_expected_ep += exp_ep
+
+            kind = "main_sleep" if dur_ms >= main_sleep_ms else "nap"
+            bouts.append(
+                {
+                    "bout_key": f"{ts_start}_{ts_end}",
+                    "ts_start_ms": ts_start,
+                    "ts_end_ms": ts_end,
+                    "duration_min": round(dur_ms / 60000.0, 1),
+                    "kind": kind,
+                    "status": "candidate" if kind == "nap" else "auto",
+                    "avg_hr": round(sum(hrs) / len(hrs), 1) if hrs else None,
+                    "min_hr": round(min(hrs), 1) if hrs else None,
+                    "avg_hrv_rmssd_ms": round(sum(rmssds) / len(rmssds), 1) if rmssds else None,
+                    "avg_enmo_mg": round(sum(enmos) / len(enmos), 2) if enmos else 0.0,
+                    "efficiency_pct": round(sleep_ratio * 100.0),
+                    "coverage_pct": cov_pct,
+                    "recorded_epochs": rec_ep,
+                    "expected_epochs": exp_ep,
+                    "confidence": round(min(0.99, 0.5 * sleep_ratio + 0.5 * mean_score), 2),
+                    "source": "auto",
+                }
+            )
 
     for idx, ep in enumerate(scored):
         if idx not in bout_epoch_indices:
             ep["stage"] = "off_body" if not ep.get("on_body", True) else "awake"
 
     epoch_min = cfg.epoch_seconds / 60.0
+    overall_cov = min(100, int(round((total_recorded_ep / max(1, total_expected_ep)) * 100.0))) if total_expected_ep > 0 else 0
+    hrv_available = hrv_epoch_count >= 5
+
     return {
         "awake_hr_baseline": baseline_hr,
         "bouts": bouts,
+        "clear_mind_wakes": clear_mind_wakes,
         "stages": {
-            "deep_min": round(deep_epochs * epoch_min, 1),
-            "core_min": round(core_epochs * epoch_min, 1),
-            "light_min": round(light_epochs * epoch_min, 1),
-            "awake_in_bout_min": round(awake_in_bout_epochs * epoch_min, 1),
+            "rem_min": round(stage_min["rem"], 1),
+            "light_min": round(stage_min["light"], 1),
+            "core_min": round(stage_min["light"], 1),  # backward-compatible alias
+            "deep_min": round(stage_min["deep"], 1),
+            "awake_in_bout_min": round(stage_min["awake"], 1),
+            "coverage_pct": overall_cov,
+            "recorded_min": round(total_recorded_ep * epoch_min, 1),
+            "hrv_available": hrv_available,
+            "staging_model": "walch_4stage_hrv" if hrv_available else "walch_4stage_hr_motion",
         },
         "scored_epochs": scored,
     }
