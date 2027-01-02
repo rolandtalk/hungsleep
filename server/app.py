@@ -245,11 +245,12 @@ def health() -> Dict[str, Any]:
 def watch_summary(
     date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
 ) -> Dict[str, Any]:
-    """Tiny ~200B payload for the Pixel Watch 3 'Hung' Tile & first-page summary."""
+    """Compact payload for the Pixel Watch 3 'HungSleep' Tile (Page 1 hero + Page 2 rest sessions)."""
     saved = db.get_settings()
     nh = int(saved["night_hour"])
     start_ms, end_ms = day_bounds_ms(date, nh)
     epochs = db.get_epochs_range(start_ms, end_ms)
+    hc_bio = _enrich_and_summarize_hc_biometrics(epochs, start_ms, end_ms)
     cfg = DetectorConfig(
         min_nap_minutes=saved["min_nap_minutes"],
         enmo_threshold_mg=saved["enmo_threshold_mg"],
@@ -262,6 +263,24 @@ def watch_summary(
     naps = [b for b in active if b["kind"] == "nap"]
     nap_m = round(sum(b["duration_min"] for b in naps), 1)
     hrs_min = [b["min_hr"] for b in active if b.get("min_hr") is not None]
+    readiness = compute_fatigue_readiness(
+        scored_epochs=res["scored_epochs"],
+        active_bouts=active,
+        awake_hr_baseline=res["awake_hr_baseline"],
+        goal_min=float(saved.get("sleep_goal_min", 420.0)),
+        hrv_available=bool(res.get("stages", {}).get("hrv_available", False)),
+        biometrics=hc_bio,
+    )
+    compact_bouts = [
+        {
+            "start": datetime.fromtimestamp(b["ts_start_ms"] / 1000.0).strftime("%H:%M"),
+            "end": datetime.fromtimestamp(b["ts_end_ms"] / 1000.0).strftime("%H:%M"),
+            "dur_min": round(float(b["duration_min"]), 1),
+            "kind": b["kind"],
+            "avg_hr": round(float(b["avg_hr"]), 1) if b.get("avg_hr") is not None else None,
+        }
+        for b in active
+    ]
     return {
         "ok": True,
         "date": date,
@@ -271,6 +290,11 @@ def watch_summary(
         "nap_count": len(naps),
         "min_sleep_hr": min(hrs_min) if hrs_min else None,
         "awake_hr_baseline": res["awake_hr_baseline"],
+        "readiness_score": readiness.get("readiness_score"),
+        "readiness_label": readiness.get("label", "--"),
+        "readiness_level": readiness.get("level", "no_data"),
+        "hrv_rmssd_ms": readiness.get("biometrics", {}).get("hrv_rmssd_ms"),
+        "bouts": compact_bouts,
     }
 
 
