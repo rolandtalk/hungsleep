@@ -390,6 +390,8 @@ function renderReadiness(r) {
     setTile("rfSleep", "--", "No sleep logged", null);
     setTile("rfCont", "--", "--", null);
     setTile("rfDrift", "--", "Need quiet awake HR", null);
+    const dt = document.getElementById("rfDriftTile");
+    if (dt) dt.classList.remove("rf-alert");
     setTile("rfRec", "--", "--", null);
     return;
   }
@@ -413,16 +415,23 @@ function renderReadiness(r) {
   const bCnt = m.bout_count || 0;
   setTile("rfCont", `Max ${longStr}`, `${bCnt} bout${bCnt === 1 ? "" : "s"} in 24h`, m.continuity_score);
 
-  // 3. Quiet HR Drift
+  // 3. Quiet HR Drift (turn entire cell alert red when >= +7 bpm)
+  const driftTile = document.getElementById("rfDriftTile");
   if (m.hr_drift_bpm != null && m.recent_quiet_hr != null && m.quiet_baseline_hr != null) {
     const sign = m.hr_drift_bpm > 0 ? "+" : "";
+    const isHighFatigue = m.hr_drift_bpm >= 7.0;
+    if (driftTile) driftTile.classList.toggle("rf-alert", isHighFatigue);
+    const subMsg = isHighFatigue
+      ? `Time to rest · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`
+      : `Now ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`;
     setTile(
       "rfDrift",
       `${sign}${m.hr_drift_bpm.toFixed(1)} bpm`,
-      `Now ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`,
-      m.hr_drift_score
+      subMsg,
+      isHighFatigue ? Math.min(m.hr_drift_score ?? 25, 35) : m.hr_drift_score
     );
   } else {
+    if (driftTile) driftTile.classList.remove("rf-alert");
     setTile("rfDrift", "--", "Waiting for quiet awake epochs", null);
   }
 

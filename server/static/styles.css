@@ -1142,6 +1142,30 @@ h2 {
   border: 1px solid #1b2636;
   border-radius: 11px;
   padding: 9px 10px;
+  transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.rf-tile.rf-alert {
+  background: rgba(220, 38, 38, 0.26);
+  border-color: #ff5e6c;
+  box-shadow: 0 0 0 1px rgba(255, 94, 108, 0.28), inset 0 0 18px rgba(220, 38, 38, 0.18);
+}
+
+.rf-tile.rf-alert .rf-k {
+  color: #ffc2c8;
+}
+
+.rf-tile.rf-alert .rf-v {
+  color: #ffffff;
+}
+
+.rf-tile.rf-alert .rf-bar {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.rf-tile.rf-alert .rf-sub {
+  color: #ffd5da;
+  font-weight: 600;
 }
 
 .rf-top {
