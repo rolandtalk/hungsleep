@@ -76,7 +76,7 @@
           <div class="bank-box">
             <div class="bank-label">Nap Payback (7d)</div>
             <div id="napBankValue" class="bank-val teal">--</div>
-            <div id="nightHourSub" class="bank-sub">Night Hour: 21:00</div>
+            <div id="nightHourSub" class="bank-sub">Day Cut: 01:00</div>
           </div>
           <div class="bank-box">
             <div class="bank-label">Lights Off &rarr; Asleep</div>
@@ -229,12 +229,14 @@
                     <option value="540">9h 00m</option>
                   </select>
                 </label>
-                <label>Night Hour
-                  <select id="selectNightHour" title="Sleep after Night Hour is attributed to the next day (like AutoSleep)">
-                    <option value="21" selected>9:00 PM (AutoSleep default)</option>
+                <label>Day Separation
+                  <select id="selectNightHour" title="Daily 24h boundary cut hour">
+                    <option value="1" selected>1:00 AM (Default)</option>
+                    <option value="0">12:00 AM (Midnight)</option>
+                    <option value="2">2:00 AM</option>
+                    <option value="21">9:00 PM (AutoSleep classic)</option>
                     <option value="20">8:00 PM</option>
                     <option value="18">6:00 PM (Shift worker)</option>
-                    <option value="0">12:00 AM (Strict calendar day)</option>
                   </select>
                 </label>
               </div>
@@ -424,6 +426,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=14"></script>
+  <script src="/static/app.js?v=15"></script>
 </body>
 </html>

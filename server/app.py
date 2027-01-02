@@ -93,17 +93,32 @@ class HealthConnectSyncPayload(BaseModel):
     records: List[HealthConnectRecordItem] = []
 
 
-def day_bounds_ms(date_str: str, night_hour: int = 0) -> tuple[int, int]:
+def current_sleep_date(night_hour: int = 1, now_dt: Optional[datetime] = None) -> str:
     """
-    AutoSleep-style 'Night Hour' attribution boundary:
+    Return the active sleep-day string for `now_dt` given `night_hour`:
+      - If 1 <= night_hour < 12 (e.g. 01:00 AM day cut): hours before `night_hour`
+        still belong to yesterday's sleep day.
+      - Otherwise (00:00 or evening night_hour): calendar date of `now_dt`.
+    """
+    dt = now_dt if now_dt is not None else datetime.now()
+    if 1 <= night_hour < 12 and dt.hour < night_hour:
+        dt = dt - timedelta(days=1)
+    return dt.strftime("%Y-%m-%d")
+
+
+def day_bounds_ms(date_str: str, night_hour: int = 1) -> tuple[int, int]:
+    """
+    Day attribution boundary:
       - If night_hour == 0: 00:00 -> 24:00 of date_str.
-      - If night_hour > 0 (e.g. 21 = 9:00 PM): 21:00 previous day -> 21:00 date_str,
-        so bedtime before midnight (e.g. 10:30 PM) stays grouped with the next morning
-        and all daytime naps before 9:00 PM.
+      - If 1 <= night_hour < 12 (e.g. 1 = 01:00 AM): 01:00 of date_str -> 01:00 next day,
+        so late-night awake/sleep between 00:00 and 01:00 stays with the previous day.
+      - If 12 <= night_hour <= 23 (e.g. 21 = 9:00 PM): 21:00 previous day -> 21:00 date_str.
     """
     dt = datetime.strptime(date_str, "%Y-%m-%d")
-    if 1 <= night_hour <= 23:
+    if 12 <= night_hour <= 23:
         start_dt = dt - timedelta(days=1) + timedelta(hours=night_hour)
+    elif 1 <= night_hour < 12:
+        start_dt = dt + timedelta(hours=night_hour)
     else:
         start_dt = dt
     start_ms = int(start_dt.timestamp() * 1000)
@@ -243,12 +258,19 @@ def health() -> Dict[str, Any]:
 
 @app.get("/api/watch-summary")
 def watch_summary(
-    date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+    date: Optional[str] = Query(default=None),
 ) -> Dict[str, Any]:
     """Compact payload for the Pixel Watch 3 'HungSleep' Tile (Page 1 hero + Page 2 rest sessions)."""
     saved = db.get_settings()
     nh = int(saved["night_hour"])
-    start_ms, end_ms = day_bounds_ms(date, nh)
+    eff_date = date or current_sleep_date(nh)
+    start_ms, end_ms = day_bounds_ms(eff_date, nh)
+    # If the watch passed a calendar date after midnight but before the post-midnight day cut (e.g. 00:10 with 01:00 cut),
+    # automatically use the active sleep day so the watch tile doesn't jump to an empty future window.
+    if start_ms > int(time.time() * 1000):
+        eff_date = current_sleep_date(nh)
+        start_ms, end_ms = day_bounds_ms(eff_date, nh)
+    date = eff_date
     epochs = db.get_epochs_range(start_ms, end_ms)
     hc_bio = _enrich_and_summarize_hc_biometrics(epochs, start_ms, end_ms)
     cfg = DetectorConfig(
@@ -448,7 +470,7 @@ def compute_onset_latency_min(lights_off_list: List[int], bouts: List[Dict[str, 
 
 @app.get("/api/day")
 def get_day(
-    date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+    date: Optional[str] = Query(default=None),
     min_nap_minutes: Optional[float] = Query(None, ge=5.0, le=120.0),
     enmo_threshold_mg: Optional[float] = Query(None, ge=5.0, le=60.0),
     hr_drop_bpm: Optional[float] = Query(None, ge=0.0, le=20.0),
@@ -456,6 +478,8 @@ def get_day(
 ) -> Dict[str, Any]:
     saved = db.get_settings()
     nh = int(saved["night_hour"]) if night_hour is None else night_hour
+    if not date:
+        date = current_sleep_date(nh)
     eff_min_nap = saved["min_nap_minutes"] if min_nap_minutes is None else min_nap_minutes
     eff_enmo = saved["enmo_threshold_mg"] if enmo_threshold_mg is None else enmo_threshold_mg
     eff_hr_drop = saved["hr_drop_bpm"] if hr_drop_bpm is None else hr_drop_bpm
@@ -545,7 +569,7 @@ def get_day(
 
 @app.get("/api/summary")
 def get_summary(
-    end_date: str = Query(default_factory=lambda: datetime.now().strftime("%Y-%m-%d")),
+    end_date: Optional[str] = Query(default=None),
     days: int = Query(7, ge=1, le=30),
     selected_date: Optional[str] = Query(None),
     min_nap_minutes: Optional[float] = Query(None),
@@ -555,6 +579,8 @@ def get_summary(
 ) -> Dict[str, Any]:
     saved = db.get_settings()
     nh = int(saved["night_hour"]) if night_hour is None else night_hour
+    if not end_date:
+        end_date = current_sleep_date(nh)
     goal_min = float(saved["sleep_goal_min"])
     cfg = DetectorConfig(
         min_nap_minutes=saved["min_nap_minutes"] if min_nap_minutes is None else min_nap_minutes,

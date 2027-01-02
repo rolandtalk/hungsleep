@@ -120,7 +120,7 @@ def init_db() -> None:
 
 DEFAULT_SETTINGS = {
     "sleep_goal_min": "420",
-    "night_hour": "21",
+    "night_hour": "1",
     "min_nap_minutes": "15",
     "enmo_threshold_mg": "18",
     "hr_drop_bpm": "4",

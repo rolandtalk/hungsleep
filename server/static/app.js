@@ -5,6 +5,14 @@ function localDateStr(dt = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+function currentSleepDateStr(nightHour = 1) {
+  const now = new Date();
+  if (nightHour >= 1 && nightHour < 12 && now.getHours() < nightHour) {
+    now.setDate(now.getDate() - 1);
+  }
+  return localDateStr(now);
+}
+
 function shiftDateStr(dateStr, deltaDays) {
   const dt = new Date(`${dateStr}T12:00:00`);
   dt.setDate(dt.getDate() + deltaDays);
@@ -20,12 +28,12 @@ function diffDays(aStr, bStr) {
 const STRIP_DAYS = 14;
 
 const state = {
-  date: localDateStr(),
-  stripEndDate: localDateStr(),
+  date: currentSleepDateStr(1),
+  stripEndDate: currentSleepDateStr(1),
   clockMode: 12, // 12 (classic analog default) or 24 (full day + naps)
   innerMode: "rest", // 'rest' (Total/Naps/Main/HR) | 'stages' (Sleep/Light/Deep/MinHR)
   sleepGoalMin: 420,
-  nightHour: 21,
+  nightHour: 1,
   minNap: 15,
   enmo: 18,
   hrDrop: 4,
@@ -106,7 +114,7 @@ function fmtDayNum(dateStr) {
 }
 
 function selectDate(newDate) {
-  const today = localDateStr();
+  const today = currentSleepDateStr(state.nightHour);
   const clamped = newDate > today ? today : newDate;
   if (clamped === state.date) {
     centerActiveDayInStrip(true);
@@ -138,7 +146,7 @@ function selectDate(newDate) {
 
 function updateDayNavButtons() {
   const nextBtn = document.getElementById("btnNextDay");
-  if (nextBtn) nextBtn.disabled = state.date >= localDateStr();
+  if (nextBtn) nextBtn.disabled = state.date >= currentSleepDateStr(state.nightHour);
 }
 
 function centerActiveDayInStrip(smooth = true) {
@@ -160,7 +168,7 @@ async function fetchJson(url, opts = {}) {
 }
 
 async function refreshAll() {
-  const today = localDateStr();
+  const today = currentSleepDateStr(state.nightHour);
   if (state.stripEndDate > today) state.stripEndDate = today;
   const q = new URLSearchParams({
     date: state.date,
@@ -276,7 +284,7 @@ function renderAll() {
     document.getElementById("napBankValue").textContent = "--";
   }
   const nhLabel = state.nightHour === 0 ? "00:00 (Midnight)" : `${String(state.nightHour).padStart(2, "0")}:00`;
-  document.getElementById("nightHourSub").textContent = `Night Hour: ${nhLabel}`;
+  document.getElementById("nightHourSub").textContent = `Day Cut: ${nhLabel}`;
 
   const onsetVal = d.totals.onset_latency_min;
   const loEvents = d.lights_off_events || [];
@@ -498,7 +506,7 @@ let suppressStripClickUntil = 0;
 function renderWeekStrip(summary) {
   const el = document.getElementById("weekStrip");
   if (!summary || !summary.days) return;
-  const today = localDateStr();
+  const today = currentSleepDateStr(state.nightHour);
 
   const itemsHtml = summary.days.map((day) => {
     const rawPct = day.total_rest_min / state.sleepGoalMin;
@@ -606,7 +614,7 @@ function setupDaySwipeNavigation() {
         const track = getTrack();
         if (track) {
           // Gentle resistance when swiping left past today
-          const atToday = state.date >= localDateStr();
+          const atToday = state.date >= currentSleepDateStr(state.nightHour);
           const visualDx = atToday && dx < 0 ? dx * 0.25 : dx;
           track.style.transform = `translateX(${visualDx}px)`;
         }
@@ -1308,7 +1316,7 @@ function setupInteractions() {
 function init() {
   const picker = document.getElementById("datePicker");
   picker.value = state.date;
-  picker.max = localDateStr();
+  picker.max = currentSleepDateStr(state.nightHour);
   picker.addEventListener("change", () => {
     if (picker.value) selectDate(picker.value);
   });
@@ -1489,10 +1497,16 @@ function init() {
   fetchJson("/api/settings").then(({ settings }) => {
     if (settings) {
       state.sleepGoalMin = Number(settings.sleep_goal_min ?? 420);
-      state.nightHour = Number(settings.night_hour ?? 21);
+      state.nightHour = Number(settings.night_hour ?? 1);
       state.minNap = Number(settings.min_nap_minutes ?? 15);
       state.enmo = Number(settings.enmo_threshold_mg ?? 18);
       state.hrDrop = Number(settings.hr_drop_bpm ?? 4);
+
+      const activeToday = currentSleepDateStr(state.nightHour);
+      state.date = activeToday;
+      state.stripEndDate = activeToday;
+      const pk = document.getElementById("datePicker");
+      if (pk) { pk.value = activeToday; pk.max = activeToday; }
 
       document.getElementById("selectGoal").value = String(Math.round(state.sleepGoalMin));
       document.getElementById("selectNightHour").value = String(Math.round(state.nightHour));

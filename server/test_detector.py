@@ -285,5 +285,23 @@ class TestSleepNapDetector(unittest.TestCase):
         self.assertTrue(any("HRV dropped" in d for d in res_hc["drivers"]))
         self.assertTrue(any("skin temp" in d for d in res_hc["drivers"]))
 
+    def test_day_bounds_01am_separation(self):
+        """01:00 AM day cut groups date 01:00 -> next day 01:00, and 00:07 AM belongs to previous day."""
+        from datetime import datetime
+        from app import current_sleep_date, day_bounds_ms
+
+        s_ms, e_ms = day_bounds_ms("2027-01-02", night_hour=1)
+        self.assertEqual(datetime.fromtimestamp(s_ms / 1000.0).strftime("%Y-%m-%d %H:%M"), "2027-01-02 01:00")
+        self.assertEqual(datetime.fromtimestamp(e_ms / 1000.0).strftime("%Y-%m-%d %H:%M"), "2027-01-03 01:00")
+
+        # 00:07 AM on Jan 3 still belongs to Jan 2; 01:05 AM on Jan 3 switches to Jan 3
+        self.assertEqual(current_sleep_date(1, datetime(2027, 1, 3, 0, 7)), "2027-01-02")
+        self.assertEqual(current_sleep_date(1, datetime(2027, 1, 3, 1, 5)), "2027-01-03")
+
+        # Evening night_hour=21 still maps prev day 21:00 -> date 21:00
+        s21, e21 = day_bounds_ms("2027-01-02", night_hour=21)
+        self.assertEqual(datetime.fromtimestamp(s21 / 1000.0).strftime("%Y-%m-%d %H:%M"), "2027-01-01 21:00")
+        self.assertEqual(datetime.fromtimestamp(e21 / 1000.0).strftime("%Y-%m-%d %H:%M"), "2027-01-02 21:00")
+
 if __name__ == "__main__":
     unittest.main()
