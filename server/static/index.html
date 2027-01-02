@@ -10,7 +10,7 @@
   <link rel="shortcut icon" href="/favicon.ico?v=1" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=1" />
   <link rel="manifest" href="/static/site.webmanifest?v=1" />
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
   <div class="shell">
@@ -144,7 +144,7 @@
           </div>
 
           <div id="hcBioStrip" class="hc-bio-strip">
-            <div class="hc-chip">
+            <div class="hc-chip" id="hcHrvChip">
               <span class="hc-k">HRV (RMSSD)</span>
               <strong id="hcHrvVal" class="hc-v">--</strong>
             </div>
@@ -159,6 +159,25 @@
             <div class="hc-chip">
               <span class="hc-k">Skin Temp &Delta;</span>
               <strong id="hcTempVal" class="hc-v">--</strong>
+            </div>
+          </div>
+
+          <div class="rf-criteria" aria-label="Traffic light criteria">
+            <div class="rf-crit-row">
+              <span class="rf-crit-name">Overnight HRV</span>
+              <div class="rf-crit-pills">
+                <span class="crit-pill g"><i class="crit-dot"></i>&ge; -5%</span>
+                <span class="crit-pill a"><i class="crit-dot"></i>-6% to -14%</span>
+                <span class="crit-pill r"><i class="crit-dot"></i>&le; -15% (&lt;25ms D1)</span>
+              </div>
+            </div>
+            <div class="rf-crit-row">
+              <span class="rf-crit-name">Quiet HR Drift</span>
+              <div class="rf-crit-pills">
+                <span class="crit-pill g"><i class="crit-dot"></i>&le; +2 bpm</span>
+                <span class="crit-pill a"><i class="crit-dot"></i>+3 to +6 bpm</span>
+                <span class="crit-pill r"><i class="crit-dot"></i>&ge; +7 bpm (rest)</span>
+              </div>
             </div>
           </div>
 
@@ -426,6 +445,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=15"></script>
+  <script src="/static/app.js?v=16"></script>
 </body>
 </html>

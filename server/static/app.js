@@ -399,7 +399,9 @@ function renderReadiness(r) {
     setTile("rfCont", "--", "--", null);
     setTile("rfDrift", "--", "Need quiet awake HR", null);
     const dt = document.getElementById("rfDriftTile");
-    if (dt) dt.classList.remove("rf-alert");
+    if (dt) dt.classList.remove("rf-green", "rf-amber", "rf-alert");
+    const hc = document.getElementById("hcHrvChip");
+    if (hc) hc.classList.remove("hc-green", "hc-amber", "hc-red");
     setTile("rfRec", "--", "--", null);
     return;
   }
@@ -423,23 +425,29 @@ function renderReadiness(r) {
   const bCnt = m.bout_count || 0;
   setTile("rfCont", `Max ${longStr}`, `${bCnt} bout${bCnt === 1 ? "" : "s"} in 24h`, m.continuity_score);
 
-  // 3. Quiet HR Drift (turn entire cell alert red when >= +7 bpm)
+  // 3. Quiet HR Drift (Green <= +2, Amber +3..+6, Red >= +7 bpm)
   const driftTile = document.getElementById("rfDriftTile");
+  if (driftTile) driftTile.classList.remove("rf-green", "rf-amber", "rf-alert");
   if (m.hr_drift_bpm != null && m.recent_quiet_hr != null && m.quiet_baseline_hr != null) {
     const sign = m.hr_drift_bpm > 0 ? "+" : "";
-    const isHighFatigue = m.hr_drift_bpm >= 7.0;
-    if (driftTile) driftTile.classList.toggle("rf-alert", isHighFatigue);
-    const subMsg = isHighFatigue
+    const isRed = m.hr_drift_bpm >= 7.0;
+    const isGreen = m.hr_drift_bpm <= 2.0;
+    if (driftTile) {
+      driftTile.classList.add(isRed ? "rf-alert" : isGreen ? "rf-green" : "rf-amber");
+    }
+    const subMsg = isRed
       ? `Time to rest · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`
-      : `Now ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`;
+      : isGreen
+        ? `Calm · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`
+        : `Mild strain · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`;
+    const barScore = isRed ? Math.min(m.hr_drift_score ?? 25, 35) : isGreen ? Math.max(m.hr_drift_score ?? 90, 85) : Math.min(62, Math.max(50, m.hr_drift_score ?? 56));
     setTile(
       "rfDrift",
       `${sign}${m.hr_drift_bpm.toFixed(1)} bpm`,
       subMsg,
-      isHighFatigue ? Math.min(m.hr_drift_score ?? 25, 35) : m.hr_drift_score
+      barScore
     );
   } else {
-    if (driftTile) driftTile.classList.remove("rf-alert");
     setTile("rfDrift", "--", "Waiting for quiet awake epochs", null);
   }
 
@@ -459,13 +467,22 @@ function renderReadiness(r) {
     el.textContent = text;
     el.className = `hc-v ${cls}`.trim();
   };
+  const hrvChip = document.getElementById("hcHrvChip");
+  if (hrvChip) hrvChip.classList.remove("hc-green", "hc-amber", "hc-red");
   if (bio.hrv_rmssd_ms != null) {
     const deltaPart = bio.hrv_delta_pct != null
       ? ` (${bio.hrv_delta_pct >= 0 ? "+" : ""}${bio.hrv_delta_pct.toFixed(0)}%)`
       : "";
-    const hrvCls = bio.hrv_delta_pct != null
-      ? (bio.hrv_delta_pct <= -15 ? "alert" : bio.hrv_delta_pct <= -6 ? "warn" : "ok")
-      : "ok";
+    let hrvCls = "ok";
+    let chipCls = "hc-green";
+    if (bio.hrv_delta_pct != null) {
+      if (bio.hrv_delta_pct <= -15) { hrvCls = "alert"; chipCls = "hc-red"; }
+      else if (bio.hrv_delta_pct <= -6) { hrvCls = "warn"; chipCls = "hc-amber"; }
+    } else {
+      if (bio.hrv_rmssd_ms < 25) { hrvCls = "alert"; chipCls = "hc-red"; }
+      else if (bio.hrv_rmssd_ms < 35) { hrvCls = "warn"; chipCls = "hc-amber"; }
+    }
+    if (hrvChip) hrvChip.classList.add(chipCls);
     setHc("hcHrvVal", `${Math.round(bio.hrv_rmssd_ms)} ms${deltaPart}`, hrvCls);
   } else {
     setHc("hcHrvVal", "--");
