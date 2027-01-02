@@ -45,6 +45,7 @@ const state = {
   rfCurveMode: null, // null | 'drift' | 'hrv'
   driftWindowHours: 8, // 8 | 16 | 24 moving window
   rfCurvePoints: [],
+  rfSelectedIdx: null,
 };
 
 function goalColor(pct) {
@@ -530,6 +531,7 @@ function renderReadiness(r) {
 function toggleReadinessCurve(mode) {
   const drawer = document.getElementById("rfCurveDrawer");
   if (!drawer) return;
+  state.rfSelectedIdx = null;
   if (state.rfCurveMode === mode) {
     state.rfCurveMode = null;
     drawer.classList.add("hidden");
@@ -568,7 +570,7 @@ function renderReadinessCurve() {
   const metaEl = document.getElementById("rfCurveMeta");
   const selEl = document.getElementById("rfCurveSelected");
   if (!canvas || !r) return;
-  if (selEl) selEl.classList.add("hidden");
+  if (selEl && state.rfSelectedIdx == null) selEl.classList.add("hidden");
 
   const ctx = canvas.getContext("2d");
   const W = canvas.width;
@@ -689,16 +691,37 @@ function renderReadinessCurve() {
       ctx.stroke();
     }
 
-    // Dots
-    for (const p of pts) {
+    // Vertical indicator line + highlight halo on selected data point
+    if (state.rfSelectedIdx != null && pts[state.rfSelectedIdx]) {
+      const sp = pts[state.rfSelectedIdx];
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(234, 243, 255, 0.7)";
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.moveTo(sp.x, padT);
+      ctx.lineTo(sp.x, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Dots
+    pts.forEach((p, idx) => {
+      const isSel = idx === state.rfSelectedIdx;
+      if (isSel) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 8.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, isSel ? 5.5 : 4, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
       ctx.fill();
-      ctx.strokeStyle = "#04070c";
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isSel ? "#ffffff" : "#04070c";
+      ctx.lineWidth = isSel ? 2 : 1.4;
       ctx.stroke();
-    }
+    });
 
     let winPeak = series[0];
     for (const p of series) {
@@ -796,15 +819,35 @@ function renderReadinessCurve() {
       ctx.stroke();
     }
 
+    if (state.rfSelectedIdx != null && pts[state.rfSelectedIdx]) {
+      const sp = pts[state.rfSelectedIdx];
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = "rgba(234, 243, 255, 0.7)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sp.x, padT);
+      ctx.lineTo(sp.x, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.font = "10.5px -apple-system, sans-serif";
     ctx.textAlign = "center";
     pts.forEach((p, i) => {
+      const isSel = i === state.rfSelectedIdx;
+      if (isSel) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+        ctx.fill();
+      }
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, isSel ? 6 : 5, 0, Math.PI * 2);
       ctx.fillStyle = p.color;
       ctx.fill();
-      ctx.strokeStyle = "#04070c";
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isSel ? "#ffffff" : "#04070c";
+      ctx.lineWidth = isSel ? 2 : 1.6;
       ctx.stroke();
 
       ctx.fillStyle = "#e2edf8";
@@ -1645,17 +1688,19 @@ function setupInteractions() {
   const btnCloseCurve = document.getElementById("btnCloseCurve");
   if (driftTile) driftTile.addEventListener("click", () => toggleReadinessCurve("drift"));
   if (hrvChip) hrvChip.addEventListener("click", () => toggleReadinessCurve("hrv"));
-  if (btnCurveDrift) btnCurveDrift.addEventListener("click", () => { state.rfCurveMode = "drift"; updateCurveHighlight(); renderReadinessCurve(); });
-  if (btnCurveHrv) btnCurveHrv.addEventListener("click", () => { state.rfCurveMode = "hrv"; updateCurveHighlight(); renderReadinessCurve(); });
+  if (btnCurveDrift) btnCurveDrift.addEventListener("click", () => { state.rfCurveMode = "drift"; state.rfSelectedIdx = null; updateCurveHighlight(); renderReadinessCurve(); });
+  if (btnCurveHrv) btnCurveHrv.addEventListener("click", () => { state.rfCurveMode = "hrv"; state.rfSelectedIdx = null; updateCurveHighlight(); renderReadinessCurve(); });
   document.querySelectorAll("#driftRangeGroup .range-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.driftWindowHours = Number(btn.dataset.hours) || 8;
+      state.rfSelectedIdx = null;
       updateCurveHighlight();
       if (state.rfCurveMode === "drift") renderReadinessCurve();
     });
   });
   if (btnCloseCurve) btnCloseCurve.addEventListener("click", () => {
     state.rfCurveMode = null;
+    state.rfSelectedIdx = null;
     document.getElementById("rfCurveDrawer")?.classList.add("hidden");
     updateCurveHighlight();
   });
@@ -1665,24 +1710,45 @@ function setupInteractions() {
   if (rfCanvas && rfSel) {
     const showPointAt = (clientX) => {
       const pts = state.rfCurvePoints || [];
-      if (!pts.length) { rfSel.classList.add("hidden"); return; }
+      if (!pts.length) { state.rfSelectedIdx = null; rfSel.classList.add("hidden"); return; }
       const rect = rfCanvas.getBoundingClientRect();
       const mx = (clientX - rect.left) * (rfCanvas.width / rect.width);
-      let best = pts[0], bestDist = Infinity;
-      for (const p of pts) {
+      let bestIdx = 0, bestDist = Infinity;
+      pts.forEach((p, idx) => {
         const dist = Math.abs(p.x - mx);
-        if (dist < bestDist) { bestDist = dist; best = p; }
+        if (dist < bestDist) { bestDist = dist; bestIdx = idx; }
+      });
+      if (bestDist > 52) {
+        if (state.rfSelectedIdx != null) {
+          state.rfSelectedIdx = null;
+          rfSel.classList.add("hidden");
+          renderReadinessCurve();
+        }
+        return;
       }
-      if (bestDist > 48) { rfSel.classList.add("hidden"); return; }
+      const best = pts[bestIdx];
       rfSel.innerHTML = `<strong style="color:${best.color}">${best.title}</strong><span>${best.detail}</span>`;
       rfSel.classList.remove("hidden");
+      if (state.rfSelectedIdx !== bestIdx) {
+        state.rfSelectedIdx = bestIdx;
+        renderReadinessCurve();
+      }
     };
     rfCanvas.addEventListener("mousemove", (ev) => showPointAt(ev.clientX));
     rfCanvas.addEventListener("click", (ev) => showPointAt(ev.clientX));
     rfCanvas.addEventListener("touchstart", (ev) => {
       if (ev.touches.length === 1) showPointAt(ev.touches[0].clientX);
     }, { passive: true });
-    rfCanvas.addEventListener("mouseleave", () => rfSel.classList.add("hidden"));
+    rfCanvas.addEventListener("touchmove", (ev) => {
+      if (ev.touches.length === 1) showPointAt(ev.touches[0].clientX);
+    }, { passive: true });
+    rfCanvas.addEventListener("mouseleave", () => {
+      if (state.rfSelectedIdx != null) {
+        state.rfSelectedIdx = null;
+        rfSel.classList.add("hidden");
+        renderReadinessCurve();
+      }
+    });
   }
 }
 
