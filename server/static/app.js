@@ -439,13 +439,13 @@ function renderReadiness(r) {
       driftTile.classList.add(isRed ? "rf-alert" : isGreen ? "rf-green" : "rf-amber");
     }
     const peakPart = m.peak_hr_drift_bpm != null && m.peak_hr_drift_bpm > m.hr_drift_bpm + 1.0
-      ? ` · Peak +${m.peak_hr_drift_bpm.toFixed(1)}`
+      ? ` · Pk +${m.peak_hr_drift_bpm.toFixed(0)}`
       : "";
     const subMsg = isRed
-      ? `Time to rest · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)} base`
+      ? `Rest · ${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)}`
       : isGreen
-        ? `Calm (${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)})${peakPart}`
-        : `Mild strain (${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)})${peakPart}`;
+        ? `${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)}${peakPart}`
+        : `${m.recent_quiet_hr.toFixed(0)} vs ${m.quiet_baseline_hr.toFixed(0)}${peakPart}`;
     const barScore = isRed ? Math.min(m.hr_drift_score ?? 25, 35) : isGreen ? Math.max(m.hr_drift_score ?? 90, 85) : Math.min(62, Math.max(50, m.hr_drift_score ?? 56));
     setTile(
       "rfDrift",
@@ -566,9 +566,9 @@ function renderReadinessCurve() {
   const titleEl = document.getElementById("rfCurveTitle");
   const subEl = document.getElementById("rfCurveSub");
   const metaEl = document.getElementById("rfCurveMeta");
-  const tipEl = document.getElementById("rfCurveTooltip");
+  const selEl = document.getElementById("rfCurveSelected");
   if (!canvas || !r) return;
-  if (tipEl) tipEl.classList.add("hidden");
+  if (selEl) selEl.classList.add("hidden");
 
   const ctx = canvas.getContext("2d");
   const W = canvas.width;
@@ -1661,11 +1661,11 @@ function setupInteractions() {
   });
 
   const rfCanvas = document.getElementById("rfCurveCanvas");
-  const rfTip = document.getElementById("rfCurveTooltip");
-  if (rfCanvas && rfTip) {
+  const rfSel = document.getElementById("rfCurveSelected");
+  if (rfCanvas && rfSel) {
     const showPointAt = (clientX) => {
       const pts = state.rfCurvePoints || [];
-      if (!pts.length) { rfTip.classList.add("hidden"); return; }
+      if (!pts.length) { rfSel.classList.add("hidden"); return; }
       const rect = rfCanvas.getBoundingClientRect();
       const mx = (clientX - rect.left) * (rfCanvas.width / rect.width);
       let best = pts[0], bestDist = Infinity;
@@ -1673,19 +1673,16 @@ function setupInteractions() {
         const dist = Math.abs(p.x - mx);
         if (dist < bestDist) { bestDist = dist; best = p; }
       }
-      if (bestDist > 40) { rfTip.classList.add("hidden"); return; }
-      rfTip.innerHTML = `<div><strong>${best.title}</strong></div><div>${best.detail}</div>`;
-      rfTip.classList.remove("hidden");
-      const px = (best.x / rfCanvas.width) * rect.width;
-      rfTip.style.left = `${Math.min(rect.width - 170, Math.max(8, px - 60))}px`;
-      rfTip.style.top = `8px`;
+      if (bestDist > 48) { rfSel.classList.add("hidden"); return; }
+      rfSel.innerHTML = `<strong style="color:${best.color}">${best.title}</strong><span>${best.detail}</span>`;
+      rfSel.classList.remove("hidden");
     };
     rfCanvas.addEventListener("mousemove", (ev) => showPointAt(ev.clientX));
     rfCanvas.addEventListener("click", (ev) => showPointAt(ev.clientX));
     rfCanvas.addEventListener("touchstart", (ev) => {
       if (ev.touches.length === 1) showPointAt(ev.touches[0].clientX);
     }, { passive: true });
-    rfCanvas.addEventListener("mouseleave", () => rfTip.classList.add("hidden"));
+    rfCanvas.addEventListener("mouseleave", () => rfSel.classList.add("hidden"));
   }
 }
 
