@@ -68,7 +68,7 @@ object TvChanClient {
         }
     }
 
-    fun fetchAndCache(ctx: Context, connectTimeoutMs: Int = 3500, readTimeoutMs: Int = 4500): TvChanStatus {
+    fun fetchAndCache(ctx: Context, connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 6000): TvChanStatus {
         val statusJson = httpGetJson(STATUS_URL, connectTimeoutMs, readTimeoutMs)
             ?: return getCached(ctx).copy(syncFailed = true)
 

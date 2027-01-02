@@ -9,6 +9,7 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.tiles.EventBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
@@ -34,6 +35,10 @@ class ChanTileService : TileService() {
         private const val ID_ELEPHANT_TV1_BULB1 = "chan_elephant_tv1_bulb1"
         private const val ID_ELEPHANT_OFFLINE = "chan_elephant_offline"
         private const val CLICK_CHAN_SYNC = "chan_face_sync"
+        private const val AUTO_REFRESH_COOLDOWN_MS = 8_000L
+
+        @Volatile
+        private var lastAutoRequestMs: Long = 0L
 
         private val fetchExecutor = Executors.newSingleThreadExecutor()
 
@@ -46,6 +51,15 @@ class ChanTileService : TileService() {
         private const val TEXT_WHITE = "#FFFFFF"
         private const val SKY_SUB = "#93C5FD"
         private const val ICE_FOOTER = "#BAE6FD"
+    }
+
+    override fun onTileEnterEvent(requestParams: EventBuilders.TileEnterEvent) {
+        val now = System.currentTimeMillis()
+        val lastSynced = TvChanClient.getCached(applicationContext).syncedAtMs
+        if (now - lastSynced >= AUTO_REFRESH_COOLDOWN_MS && now - lastAutoRequestMs >= AUTO_REFRESH_COOLDOWN_MS) {
+            lastAutoRequestMs = now
+            getUpdater(applicationContext).requestUpdate(ChanTileService::class.java)
+        }
     }
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
