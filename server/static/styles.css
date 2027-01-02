@@ -1388,6 +1388,33 @@ h2 {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+}
+
+.curve-range-group {
+  display: inline-flex;
+  align-items: center;
+  background: #0d1420;
+  border: 1px solid #1e2d40;
+  border-radius: 8px;
+  padding: 1px;
+  margin-right: 4px;
+}
+
+.range-btn {
+  background: transparent;
+  color: #8fa3bc;
+  border: none;
+  border-radius: 6px;
+  padding: 2.5px 7px;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.range-btn.active {
+  background: #1f334d;
+  color: #eaf3ff;
 }
 
 .curve-tab {

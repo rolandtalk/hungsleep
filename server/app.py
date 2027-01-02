@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import db
-from detector import DetectorConfig, compute_fatigue_readiness, detect_sleep_bouts
+from detector import DetectorConfig, compute_fatigue_readiness, detect_sleep_bouts, score_epoch
 
 app = FastAPI(title="24/7 Sleep & Nap Tracker", version="1.0.0")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -534,13 +534,33 @@ def get_day(
 
     lights_off_events = db.get_lights_off_range(start_ms, end_ms)
     onset_latency = compute_onset_latency_min(lights_off_events, bouts)
+
+    # Build a continuous moving-24h awake epoch list ending at the latest epoch of this day
+    # so 8H / 16H / 24H Quiet HR Drift curves stay full even right after the 01:00 AM day cut.
+    scored_today = result["scored_epochs"]
+    anchor_end_ms = int(scored_today[-1]["ts_start_ms"]) + 30_000 if scored_today else end_ms
+    rolling_start_ms = anchor_end_ms - 24 * 3600 * 1000
+    rolling_awake_eps: List[Dict[str, Any]] = []
+    if rolling_start_ms < start_ms:
+        prev_raw = db.get_epochs_range(rolling_start_ms, start_ms)
+        for ep in prev_raw:
+            if not ep.get("on_body", True) or ep.get("hr_mean") is None:
+                continue
+            sc = score_epoch(ep, result["awake_hr_baseline"], cfg)
+            if not sc["is_sleep_like"]:
+                rolling_awake_eps.append(ep)
+    for ep in scored_today:
+        if ep.get("on_body", True) and ep.get("stage", "awake") == "awake" and ep.get("hr_mean") is not None:
+            rolling_awake_eps.append(ep)
+
     readiness = compute_fatigue_readiness(
-        scored_epochs=result["scored_epochs"],
+        scored_epochs=scored_today,
         active_bouts=active_bouts,
         awake_hr_baseline=result["awake_hr_baseline"],
         goal_min=float(saved.get("sleep_goal_min", 420.0)),
         hrv_available=bool(result.get("stages", {}).get("hrv_available", False)),
         biometrics=hc_bio,
+        rolling_awake_epochs=rolling_awake_eps,
     )
 
     return {

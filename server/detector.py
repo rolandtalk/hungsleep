@@ -595,6 +595,7 @@ def compute_fatigue_readiness(
     goal_min: float = 420.0,
     hrv_available: bool = False,
     biometrics: Optional[Dict[str, Any]] = None,
+    rolling_awake_epochs: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Estimate physiological Readiness (0..100) and Fatigue level from continuous Pixel Watch 3
@@ -674,11 +675,15 @@ def compute_fatigue_readiness(
     peak_hr_drift_bpm: Optional[float] = None
     peak_hr_drift_ts_ms: Optional[int] = None
 
-    if awake_eps and quiet_baseline_hr is not None:
-        # Build 30-minute rolling/bucketed quiet-awake HR drift curve across the entire 24h day
+    drift_source_eps = rolling_awake_epochs if rolling_awake_epochs else awake_eps
+    if drift_source_eps and quiet_baseline_hr is not None:
+        # Build 30-minute quiet-awake HR drift buckets across the moving 24h window
+        # so the UI can slice moving 8H / 16H / 24H smoothly even across the 01:00 AM day cut.
         bucket_ms = 30 * 60 * 1000
         buckets: Dict[int, List[float]] = {}
-        for e in awake_eps:
+        for e in drift_source_eps:
+            if e.get("hr_mean") is None or not e.get("on_body", True):
+                continue
             if float(e.get("enmo_mg", 999.0)) <= 22.0:
                 ts = int(e["ts_start_ms"])
                 b_key = (ts // bucket_ms) * bucket_ms

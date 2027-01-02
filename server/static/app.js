@@ -43,6 +43,7 @@ const state = {
   summaryData: null,
   stripScrolledOnce: false,
   rfCurveMode: null, // null | 'drift' | 'hrv'
+  driftWindowHours: 8, // 8 | 16 | 24 moving window
   rfCurvePoints: [],
 };
 
@@ -545,10 +546,17 @@ function updateCurveHighlight() {
   const hrvChip = document.getElementById("hcHrvChip");
   const bDrift = document.getElementById("btnCurveDrift");
   const bHrv = document.getElementById("btnCurveHrv");
+  const rangeGroup = document.getElementById("driftRangeGroup");
   if (driftTile) driftTile.classList.toggle("curve-open", state.rfCurveMode === "drift");
   if (hrvChip) hrvChip.classList.toggle("curve-open", state.rfCurveMode === "hrv");
   if (bDrift) bDrift.classList.toggle("active", state.rfCurveMode === "drift");
   if (bHrv) bHrv.classList.toggle("active", state.rfCurveMode === "hrv");
+  if (rangeGroup) {
+    rangeGroup.classList.toggle("hidden", state.rfCurveMode !== "drift");
+    rangeGroup.querySelectorAll(".range-btn").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.hours) === state.driftWindowHours);
+    });
+  }
 }
 
 function renderReadinessCurve() {
@@ -573,19 +581,27 @@ function renderReadinessCurve() {
   state.rfCurvePoints = [];
 
   if (state.rfCurveMode === "drift") {
-    const series = r.drift_series || [];
+    const allSeries = r.drift_series || [];
     const m = r.metrics || {};
-    titleEl.textContent = "Quiet HR Drift · 24h Curve (Daytime Fatigue Proxy)";
+    const winHrs = state.driftWindowHours || 8;
+    const winMs = winHrs * 3600_000;
+    const endAnchorMs = allSeries.length
+      ? allSeries[allSeries.length - 1].ts_ms
+      : (d.day_end_ms || Date.now());
+    const startWinMs = endAnchorMs - winMs;
+    const series = allSeries.filter((p) => p.ts_ms >= startWinMs && p.ts_ms <= endAnchorMs);
+
+    titleEl.textContent = `Quiet HR Drift · Moving ${winHrs}H Curve`;
     subEl.textContent = m.quiet_baseline_hr != null
-      ? `30-min quiet-awake buckets vs ${m.quiet_baseline_hr.toFixed(1)} bpm baseline`
-      : "30-min quiet-awake HR drift across 24 hours";
+      ? `${fmtTime24(startWinMs)} → ${fmtTime24(endAnchorMs)} · vs ${m.quiet_baseline_hr.toFixed(1)} bpm base`
+      : `Moving ${winHrs}-hour quiet-awake HR drift`;
 
     if (!series.length) {
       ctx.fillStyle = "#7a8da6";
       ctx.font = "13px -apple-system, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("No quiet-awake HR buckets recorded for this day yet.", W / 2, H / 2);
-      metaEl.innerHTML = `<span class="rf-curve-pill">Wear Pixel Watch 3 while awake to build the 24h drift curve</span>`;
+      ctx.fillText(`No quiet-awake HR buckets in the last ${winHrs} hours.`, W / 2, H / 2);
+      metaEl.innerHTML = `<span class="rf-curve-pill">Try 16H / 24H or wear Pixel Watch 3 while awake</span>`;
       return;
     }
 
@@ -593,8 +609,7 @@ function renderReadinessCurve() {
     const minY = Math.min(-4, Math.floor(Math.min(...vals) - 2));
     const maxY = Math.max(10, Math.ceil(Math.max(...vals) + 2));
     const yOf = (v) => padT + plotH - ((v - minY) / Math.max(1, maxY - minY)) * plotH;
-    const daySpan = Math.max(1, (d.day_end_ms || 1) - (d.day_start_ms || 0));
-    const xOf = (ts) => padL + Math.max(0, Math.min(1, (ts - d.day_start_ms) / daySpan)) * plotW;
+    const xOf = (ts) => padL + Math.max(0, Math.min(1, (ts - startWinMs) / Math.max(1, winMs))) * plotW;
 
     // Shaded traffic-light bands: Red (>=7), Amber (2..7), Green (<=2)
     const yTop = padT;
@@ -631,15 +646,15 @@ function renderReadinessCurve() {
     drawThresh(2, "#2cd456", "+2");
     if (minY < 0) drawThresh(0, "#64748b", "0");
 
-    // X-axis time ticks (every 4h from day_start_ms)
+    // X-axis moving time ticks (every 2h for 8H, every 4h for 16H/24H)
     ctx.fillStyle = "#7c91ab";
     ctx.font = "10.5px -apple-system, sans-serif";
     ctx.textAlign = "center";
-    const startH = d.night_hour ?? 1;
-    for (let h = 0; h <= 24; h += 4) {
-      const x = padL + (h / 24) * plotW;
-      const dispH = (startH + h) % 24;
-      ctx.fillText(`${String(dispH).padStart(2, "0")}:00`, x, H - 8);
+    const tickStepH = winHrs <= 8 ? 2 : 4;
+    for (let h = 0; h <= winHrs; h += tickStepH) {
+      const tMs = startWinMs + h * 3600_000;
+      const x = padL + (h / winHrs) * plotW;
+      ctx.fillText(fmtTime24(tMs), Math.min(W - 22, Math.max(padL + 14, x)), H - 8);
     }
 
     // Smooth curve connecting buckets
@@ -685,13 +700,17 @@ function renderReadinessCurve() {
       ctx.stroke();
     }
 
-    const peakTime = m.peak_hr_drift_ts_ms ? fmtTime24(m.peak_hr_drift_ts_ms) : "--";
-    const peakStr = m.peak_hr_drift_bpm != null ? `${m.peak_hr_drift_bpm >= 0 ? "+" : ""}${m.peak_hr_drift_bpm.toFixed(1)} bpm @ ${peakTime}` : "--";
-    const latestStr = m.hr_drift_bpm != null ? `${m.hr_drift_bpm >= 0 ? "+" : ""}${m.hr_drift_bpm.toFixed(1)} bpm` : "--";
+    let winPeak = series[0];
+    for (const p of series) {
+      if (p.drift_bpm > winPeak.drift_bpm) winPeak = p;
+    }
+    const latestPt = series[series.length - 1];
+    const peakStr = `${winPeak.drift_bpm >= 0 ? "+" : ""}${winPeak.drift_bpm.toFixed(1)} bpm @ ${fmtTime24(winPeak.ts_ms)}`;
+    const latestStr = `${latestPt.drift_bpm >= 0 ? "+" : ""}${latestPt.drift_bpm.toFixed(1)} bpm @ ${fmtTime24(latestPt.ts_ms)}`;
     metaEl.innerHTML = `
-      <span class="rf-curve-pill"><strong>Peak:</strong> ${peakStr}</span>
+      <span class="rf-curve-pill"><strong>Peak (${winHrs}H):</strong> ${peakStr}</span>
       <span class="rf-curve-pill"><strong>Latest:</strong> ${latestStr}</span>
-      <span class="rf-curve-pill"><strong>Buckets:</strong> ${series.length}</span>
+      <span class="rf-curve-pill"><strong>Pts:</strong> ${series.length}</span>
     `;
   } else {
     // HRV (RMSSD) curve: show 24h intraday curve if >= 2 samples today, otherwise 14-day HRV trend
@@ -1628,6 +1647,13 @@ function setupInteractions() {
   if (hrvChip) hrvChip.addEventListener("click", () => toggleReadinessCurve("hrv"));
   if (btnCurveDrift) btnCurveDrift.addEventListener("click", () => { state.rfCurveMode = "drift"; updateCurveHighlight(); renderReadinessCurve(); });
   if (btnCurveHrv) btnCurveHrv.addEventListener("click", () => { state.rfCurveMode = "hrv"; updateCurveHighlight(); renderReadinessCurve(); });
+  document.querySelectorAll("#driftRangeGroup .range-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.driftWindowHours = Number(btn.dataset.hours) || 8;
+      updateCurveHighlight();
+      if (state.rfCurveMode === "drift") renderReadinessCurve();
+    });
+  });
   if (btnCloseCurve) btnCloseCurve.addEventListener("click", () => {
     state.rfCurveMode = null;
     document.getElementById("rfCurveDrawer")?.classList.add("hidden");
